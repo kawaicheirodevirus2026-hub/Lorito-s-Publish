@@ -1,0 +1,521 @@
+{
+  "entities": {
+    "Book": {
+      "title": "Book",
+      "description": "Obra editorial com metadados, formatos de publicação, capa, especificações gráficas e preços.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do autor proprietário da obra."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Título principal do livro."
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Subtítulo opcional da obra."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Nome do autor exibido na capa e na loja."
+        },
+        "coAuthors": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Coautores ou organizadores opcionais."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Gênero ou categoria literária."
+        },
+        "language": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16,
+          "description": "Idioma principal (ex.: pt-BR)."
+        },
+        "synopsis": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Sinopse exibida na contracapa e na loja."
+        },
+        "keywords": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Palavras-chave separadas por vírgula."
+        },
+        "isbn": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "ISBN-13 ou referência editorial."
+        },
+        "publisher": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Nome da editora ou selo independente."
+        },
+        "ageRating": {
+          "type": "string",
+          "maxLength": 24,
+          "enum": ["Livre", "10+", "12+", "14+", "16+", "18+"]
+        },
+        "year": {
+          "type": "number",
+          "description": "Ano de edição."
+        },
+        "copyrightHolder": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Detentor dos direitos autorais."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["rascunho", "publicado"],
+          "description": "Estado de publicação na loja online."
+        },
+        "allowSampleRead": {
+          "type": "boolean",
+          "description": "Indica se capítulos de amostra ficam abertos para leitura/audição na loja."
+        },
+        "wordCount": {
+          "type": "number",
+          "description": "Total de palavras do manuscrito."
+        },
+        "chapterCount": {
+          "type": "number",
+          "description": "Total de capítulos cadastrados."
+        },
+        "formats": {
+          "type": "object",
+          "description": "Formatos habilitados: print, ebook, audiobook."
+        },
+        "pricing": {
+          "type": "object",
+          "description": "Preços em BRL para ebook, audiobook e print."
+        },
+        "cover": {
+          "type": "object",
+          "description": "Configurações visuais da capa (template, cores, imageUrl, tagline)."
+        },
+        "printSpec": {
+          "type": "object",
+          "description": "Especificações de diagramação e gráfica (trimSize, paperType, bleedMm, margens)."
+        },
+        "audiobookInfo": {
+          "type": "object",
+          "description": "Metadados da narração (narrator, voiceHint, estimatedMinutes, hasUploadedAudio)."
+        },
+        "prepress": {
+          "type": "object",
+          "description": "Checklist de pré-impressão e publicação."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subtitle",
+        "authorName",
+        "coAuthors",
+        "category",
+        "language",
+        "synopsis",
+        "keywords",
+        "isbn",
+        "publisher",
+        "ageRating",
+        "year",
+        "copyrightHolder",
+        "status",
+        "allowSampleRead",
+        "wordCount",
+        "chapterCount",
+        "formats",
+        "pricing",
+        "cover",
+        "printSpec",
+        "audiobookInfo",
+        "prepress",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Chapter": {
+      "title": "Chapter",
+      "description": "Capítulo ou seção do manuscrito com metadados de áudio narração.",
+      "type": "object",
+      "properties": {
+        "bookId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "type": {
+          "type": "string",
+          "enum": ["dedicatoria", "prefacio", "capitulo", "epilogo", "agradecimentos"]
+        },
+        "orderIndex": {
+          "type": "number"
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "wordCount": {
+          "type": "number"
+        },
+        "isSample": {
+          "type": "boolean"
+        },
+        "audioUrl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "audioDurationSec": {
+          "type": "number"
+        },
+        "audioSourceType": {
+          "type": "string",
+          "enum": ["nenhum", "url", "local", "sintese"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "bookId",
+        "ownerId",
+        "title",
+        "type",
+        "orderIndex",
+        "content",
+        "wordCount",
+        "isSample",
+        "audioUrl",
+        "audioDurationSec",
+        "audioSourceType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StorePublic": {
+      "title": "StorePublic",
+      "description": "Configurações públicas de checkout e pagamento configuradas pelo autor.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "storeName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "showPublicCheckout": {
+          "type": "boolean"
+        },
+        "paymentConfigured": {
+          "type": "boolean"
+        },
+        "pixEnabled": {
+          "type": "boolean"
+        },
+        "pixKey": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "pixReceiverName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pixCity": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "externalProvider": {
+          "type": "string",
+          "enum": ["nenhum", "mercadopago", "stripe", "asaas", "pagbank", "outro"]
+        },
+        "externalCheckoutUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "externalInstructions": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "printShippingNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "printShippingFlatFee": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "storeName",
+        "tagline",
+        "showPublicCheckout",
+        "paymentConfigured",
+        "pixEnabled",
+        "pixKey",
+        "pixReceiverName",
+        "pixCity",
+        "externalProvider",
+        "externalCheckoutUrl",
+        "externalInstructions",
+        "printShippingNote",
+        "printShippingFlatFee",
+        "updatedAt"
+      ]
+    },
+    "StorePrivate": {
+      "title": "StorePrivate",
+      "description": "Dados internos/privados de contato comercial e anotações de gateway do autor.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contactEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "gatewayNotes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "royaltyPercent": {
+          "type": "number"
+        },
+        "kenpRateBrl": {
+          "type": "number",
+          "description": "Valor em reais gerado por página lida (estilo Kindle Unlimited)."
+        },
+        "audioRatePerMinBrl": {
+          "type": "number",
+          "description": "Valor em reais gerado por minuto ouvido no player de audiolivro."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "contactEmail", "gatewayNotes", "royaltyPercent", "kenpRateBrl", "audioRatePerMinBrl", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Pedido de compra registrado na vitrine Lorito's Falha Direto.",
+      "type": "object",
+      "properties": {
+        "buyerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sellerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "format": {
+          "type": "string",
+          "enum": ["ebook", "audiobook", "fisico"]
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "unitPrice": {
+          "type": "number"
+        },
+        "shippingFee": {
+          "type": "number"
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["aguardando_pagamento", "pago", "enviado", "cancelado"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["pix", "link_externo", "pendente_configuracao"]
+        },
+        "buyerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "buyerContact": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "shippingAddress": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "buyerId",
+        "sellerId",
+        "bookId",
+        "bookTitle",
+        "format",
+        "quantity",
+        "unitPrice",
+        "shippingFee",
+        "totalAmount",
+        "status",
+        "paymentMethod",
+        "buyerName",
+        "buyerContact",
+        "shippingAddress",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Entitlement": {
+      "title": "Entitlement",
+      "description": "Direito de leitura completa, audição e download concedido ao comprador após confirmação de pagamento.",
+      "type": "object",
+      "properties": {
+        "buyerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hasEbook": { "type": "boolean" },
+        "hasAudiobook": { "type": "boolean" },
+        "hasPrint": { "type": "boolean" },
+        "grantedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buyerId", "sellerId", "bookId", "bookTitle", "orderId", "hasEbook", "hasAudiobook", "hasPrint", "grantedAt", "updatedAt"]
+    },
+    "ReadingLog": {
+      "title": "ReadingLog",
+      "description": "Registro de páginas lidas ou minutos ouvidos para cálculo de receita estilo Kindle Unlimited.",
+      "type": "object",
+      "properties": {
+        "readerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mode": { "type": "string", "enum": ["leitura", "audio"] },
+        "pagesRead": { "type": "number" },
+        "minutesListened": { "type": "number" },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["readerId", "authorId", "bookId", "bookTitle", "mode", "pagesRead", "minutesListened", "isSample", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "Catálogo de livros criados no estúdio e obras publicadas na loja."
+    },
+    "/books/{bookId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/Chapter" },
+      "description": "Capítulos do manuscrito e metadados de narração de cada livro."
+    },
+    "/stores/{ownerId}": {
+      "schema": { "$ref": "#/entities/StorePublic" },
+      "description": "Configuração pública de loja e instruções de pagamento (PIX/checkout) do autor."
+    },
+    "/stores/{ownerId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/StorePrivate" },
+      "description": "Dados comerciais privados, taxas por página/minuto e notas internas do autor."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Pedidos efetuados na loja, acessíveis exclusivamente ao comprador e ao vendedor."
+    },
+    "/entitlements/{entitlementId}": {
+      "schema": { "$ref": "#/entities/Entitlement" },
+      "description": "Acessos pagos liberados para leitura completa, audição e download."
+    },
+    "/readingLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ReadingLog" },
+      "description": "Sessões de leitura e audição contabilizadas para receita do criador."
+    }
+  }
+}

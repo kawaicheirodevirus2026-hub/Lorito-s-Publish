@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR" data-palette="lorito" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lorito's Publish — Criar. Publicar. Inspirar.</title>
+    <meta
+      name="description"
+      content="Lorito's Publish: sua história, seu livro, para o mundo. Crie, edite, diagrame, publique e venda livros físicos, eBooks e audiolivros."
+    />
+    <meta property="og:title" content="Lorito's Publish — Criar. Publicar. Inspirar." />
+    <meta
+      property="og:description"
+      content="Plataforma editorial digital para autores independentes criarem, publicarem e distribuírem livros em todo o mundo."
+    />
+    <meta property="og:image" content="/assets/aistudio/loritos_publish_lockup.png" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" href="/assets/aistudio/loritos_publish_icon.png" />
+    <script>
+      (function () {
+        try {
+          var p = localStorage.getItem('loritos_publish_palette');
+          var valid = ['lorito', 'lorito-claro', 'editorial', 'sepia', 'biblioteca', 'bordo', 'noturno'];
+          var chosen = valid.indexOf(p) !== -1 ? p : 'lorito';
+          document.documentElement.setAttribute('data-palette', chosen);
+          if (chosen === 'lorito' || chosen === 'noturno') {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-paper text-ink antialiased selection:bg-accent selection:text-on-accent">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

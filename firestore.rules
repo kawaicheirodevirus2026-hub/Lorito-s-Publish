@@ -1,0 +1,784 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny global catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNonNegNumber(val, maxVal) {
+      return val is number && val >= 0 && val <= maxVal;
+    }
+
+    function isSafeHttpUrl(val, maxLen) {
+      return val is string && val.size() <= maxLen && (
+        val == '' ||
+        (val.size() >= 8 && val[0:8] == 'https://') ||
+        (val.size() >= 7 && val[0:7] == 'http://')
+      );
+    }
+
+    function isSafeImageOrAssetUrl(val) {
+      return val is string && val.size() <= 1000 && (
+        val == '' ||
+        (val.size() >= 8 && val[0:8] == 'https://') ||
+        (val.size() >= 7 && val[0:7] == 'http://') ||
+        (val.size() >= 12 && val[0:12] == '/src/assets/') ||
+        (val.size() >= 8 && val[0:8] == '/assets/')
+      );
+    }
+
+    function isAdmin() {
+      return isVerified()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
+    }
+
+    function isSuperAdmin() {
+      return isAdmin()
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin';
+    }
+
+    function isBootstrapOwner() {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in ['estelarion8@gmail.com', 'banco.de.dados2050@gmail.com'];
+    }
+
+    function isCreator() {
+      return isBootstrapOwner() || isAdmin();
+    }
+
+    // --- Validation Blueprints ---
+    function isValidFormats(f) {
+      return f is map
+        && f.keys().hasAll(['print', 'ebook', 'audiobook'])
+        && f.keys().hasOnly(['print', 'ebook', 'audiobook'])
+        && f.print is bool
+        && f.ebook is bool
+        && f.audiobook is bool;
+    }
+
+    function isValidPricing(p) {
+      return p is map
+        && p.keys().hasAll(['ebook', 'audiobook', 'print'])
+        && p.keys().hasOnly(['ebook', 'audiobook', 'print'])
+        && isNonNegNumber(p.ebook, 100000)
+        && isNonNegNumber(p.audiobook, 100000)
+        && isNonNegNumber(p.print, 100000);
+    }
+
+    function isValidCover(c) {
+      return c is map
+        && c.keys().hasAll([
+          'template', 'backgroundColor', 'accentColor', 'textColor', 'imageUrl',
+          'backImageUrl', 'digitalImageUrl', 'customArtworkMode', 'backSynopsisEnabled', 'tagline'
+        ])
+        && c.keys().hasOnly([
+          'template', 'backgroundColor', 'accentColor', 'textColor', 'imageUrl',
+          'backImageUrl', 'digitalImageUrl', 'customArtworkMode', 'backSynopsisEnabled', 'tagline'
+        ])
+        && c.template in ['classico', 'editorial', 'fotografico', 'moldura']
+        && isValidString(c.backgroundColor, 4, 24)
+        && isValidString(c.accentColor, 4, 24)
+        && isValidString(c.textColor, 4, 24)
+        && isSafeImageOrAssetUrl(c.imageUrl)
+        && isSafeImageOrAssetUrl(c.backImageUrl)
+        && isSafeImageOrAssetUrl(c.digitalImageUrl)
+        && c.customArtworkMode is bool
+        && c.backSynopsisEnabled is bool
+        && isValidString(c.tagline, 0, 120);
+    }
+
+    function isValidPrintSpec(ps) {
+      return ps is map
+        && ps.keys().hasAll(['trimSize', 'paperType', 'bleedMm', 'marginInsideMm', 'marginOutsideMm', 'marginTopMm', 'marginBottomMm', 'fontSizePt', 'lineHeight'])
+        && ps.keys().hasOnly(['trimSize', 'paperType', 'bleedMm', 'marginInsideMm', 'marginOutsideMm', 'marginTopMm', 'marginBottomMm', 'fontSizePt', 'lineHeight'])
+        && ps.trimSize in ['14x21', '16x23', '15.24x22.86', '21x29.7']
+        && ps.paperType in ['polen_soft_80', 'offset_75', 'polen_bold_90', 'couche_115']
+        && isNonNegNumber(ps.bleedMm, 15)
+        && isNonNegNumber(ps.marginInsideMm, 45)
+        && isNonNegNumber(ps.marginOutsideMm, 45)
+        && isNonNegNumber(ps.marginTopMm, 45)
+        && isNonNegNumber(ps.marginBottomMm, 45)
+        && ps.fontSizePt is number && ps.fontSizePt >= 8 && ps.fontSizePt <= 16
+        && ps.lineHeight is number && ps.lineHeight >= 1.1 && ps.lineHeight <= 2.2;
+    }
+
+    function isValidAudiobookInfo(ab) {
+      return ab is map
+        && ab.keys().hasAll(['narrator', 'voiceHint', 'estimatedMinutes', 'hasUploadedAudio'])
+        && ab.keys().hasOnly(['narrator', 'voiceHint', 'estimatedMinutes', 'hasUploadedAudio'])
+        && isValidString(ab.narrator, 0, 120)
+        && isValidString(ab.voiceHint, 0, 80)
+        && isNonNegNumber(ab.estimatedMinutes, 20000)
+        && ab.hasUploadedAudio is bool;
+    }
+
+    function isValidPrepress(pp) {
+      return pp is map
+        && pp.keys().hasAll(['isbnChecked', 'reviewChecked', 'coverBleedChecked', 'catalogCardChecked', 'copyrightChecked', 'audioTestedChecked', 'pricingChecked', 'termsChecked'])
+        && pp.keys().hasOnly(['isbnChecked', 'reviewChecked', 'coverBleedChecked', 'catalogCardChecked', 'copyrightChecked', 'audioTestedChecked', 'pricingChecked', 'termsChecked'])
+        && pp.isbnChecked is bool
+        && pp.reviewChecked is bool
+        && pp.coverBleedChecked is bool
+        && pp.catalogCardChecked is bool
+        && pp.copyrightChecked is bool
+        && pp.audioTestedChecked is bool
+        && pp.pricingChecked is bool
+        && pp.termsChecked is bool;
+    }
+
+    function isValidBook(data) {
+      return data.keys().size() <= 30
+        && data.keys().hasAll(['ownerId', 'title', 'authorName', 'category', 'status', 'formats', 'pricing', 'cover', 'printSpec', 'audiobookInfo', 'prepress'])
+        && isValidId(data.ownerId)
+        && isValidString(data.title, 1, 160)
+        && isValidString(data.authorName, 1, 140)
+        && isValidString(data.category, 1, 80)
+        && data.status in ['rascunho', 'publicado']
+        && data.formats is map
+        && data.pricing is map
+        && data.cover is map
+        && data.printSpec is map
+        && data.audiobookInfo is map
+        && data.prepress is map;
+    }
+
+    function isValidChapter(data, bookId) {
+      return data.keys().size() <= 20
+        && data.keys().hasAll(['bookId', 'ownerId', 'title', 'type', 'orderIndex', 'content', 'isSample'])
+        && data.bookId == bookId
+        && isValidId(data.bookId)
+        && isValidId(data.ownerId)
+        && isValidString(data.title, 1, 180)
+        && data.type in ['dedicatoria', 'prefacio', 'capitulo', 'epilogo', 'agradecimentos']
+        && isNonNegNumber(data.orderIndex, 1000)
+        && isValidString(data.content, 0, 200000)
+        && data.isSample is bool;
+    }
+
+    function isValidStorePublic(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'storeName', 'tagline', 'showPublicCheckout', 'paymentConfigured',
+          'pixEnabled', 'pixKey', 'pixReceiverName', 'pixCity', 'externalProvider',
+          'externalCheckoutUrl', 'externalInstructions', 'printShippingNote',
+          'printShippingFlatFee', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'storeName', 'tagline', 'showPublicCheckout', 'paymentConfigured',
+          'pixEnabled', 'pixKey', 'pixReceiverName', 'pixCity', 'externalProvider',
+          'externalCheckoutUrl', 'externalInstructions', 'printShippingNote',
+          'printShippingFlatFee', 'updatedAt'
+        ])
+        && data.ownerId == ownerId
+        && isValidId(data.ownerId)
+        && isValidString(data.storeName, 0, 120)
+        && isValidString(data.tagline, 0, 220)
+        && data.showPublicCheckout is bool
+        && data.paymentConfigured is bool
+        && data.pixEnabled is bool
+        && isValidString(data.pixKey, 0, 160)
+        && isValidString(data.pixReceiverName, 0, 120)
+        && isValidString(data.pixCity, 0, 80)
+        && data.externalProvider in ['nenhum', 'mercadopago', 'stripe', 'asaas', 'pagbank', 'outro']
+        && isSafeHttpUrl(data.externalCheckoutUrl, 500)
+        && isValidString(data.externalInstructions, 0, 1000)
+        && isValidString(data.printShippingNote, 0, 400)
+        && isNonNegNumber(data.printShippingFlatFee, 5000)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStorePrivate(data, ownerId) {
+      return data.keys().hasAll(['ownerId', 'contactEmail', 'gatewayNotes', 'royaltyPercent', 'kenpRateBrl', 'audioRatePerMinBrl', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'contactEmail', 'gatewayNotes', 'royaltyPercent', 'kenpRateBrl', 'audioRatePerMinBrl', 'updatedAt'])
+        && data.ownerId == ownerId
+        && isValidId(data.ownerId)
+        && isValidString(data.contactEmail, 0, 160)
+        && isValidString(data.gatewayNotes, 0, 1500)
+        && isNonNegNumber(data.royaltyPercent, 100)
+        && isNonNegNumber(data.kenpRateBrl, 50)
+        && isNonNegNumber(data.audioRatePerMinBrl, 50)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEntitlement(data) {
+      return data.keys().hasAll(['buyerId', 'sellerId', 'bookId', 'bookTitle', 'orderId', 'hasEbook', 'hasAudiobook', 'hasPrint', 'grantedAt', 'updatedAt'])
+        && data.keys().hasOnly(['buyerId', 'sellerId', 'bookId', 'bookTitle', 'orderId', 'hasEbook', 'hasAudiobook', 'hasPrint', 'grantedAt', 'updatedAt'])
+        && isValidId(data.buyerId)
+        && isValidId(data.sellerId)
+        && isValidId(data.bookId)
+        && isValidString(data.bookTitle, 1, 160)
+        && isValidId(data.orderId)
+        && data.hasEbook is bool
+        && data.hasAudiobook is bool
+        && data.hasPrint is bool
+        && data.grantedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReadingLog(data) {
+      return data.keys().hasAll(['readerId', 'authorId', 'bookId', 'bookTitle', 'mode', 'pagesRead', 'minutesListened', 'isSample', 'createdAt'])
+        && data.keys().hasOnly(['readerId', 'authorId', 'bookId', 'bookTitle', 'mode', 'pagesRead', 'minutesListened', 'isSample', 'createdAt'])
+        && isValidId(data.readerId)
+        && isValidId(data.authorId)
+        && isValidId(data.bookId)
+        && isValidString(data.bookTitle, 1, 160)
+        && data.mode in ['leitura', 'audio']
+        && isNonNegNumber(data.pagesRead, 500)
+        && isNonNegNumber(data.minutesListened, 600)
+        && data.isSample is bool
+        && data.createdAt is timestamp;
+    }
+
+    function hasBookEntitlement(bookId) {
+      let path = /databases/$(database)/documents/entitlements/$(request.auth.uid + '_' + bookId);
+      return isSignedIn() && exists(path) && (
+        get(path).data.hasEbook == true || get(path).data.hasAudiobook == true
+      );
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'buyerId', 'sellerId', 'bookId', 'bookTitle', 'format', 'quantity',
+          'unitPrice', 'shippingFee', 'totalAmount', 'status', 'paymentMethod',
+          'buyerName', 'buyerContact', 'shippingAddress', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'buyerId', 'sellerId', 'bookId', 'bookTitle', 'format', 'quantity',
+          'unitPrice', 'shippingFee', 'totalAmount', 'status', 'paymentMethod',
+          'buyerName', 'buyerContact', 'shippingAddress', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.buyerId)
+        && isValidId(data.sellerId)
+        && isValidId(data.bookId)
+        && isValidString(data.bookTitle, 1, 160)
+        && data.format in ['ebook', 'audiobook', 'fisico']
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 100
+        && isNonNegNumber(data.unitPrice, 100000)
+        && isNonNegNumber(data.shippingFee, 5000)
+        && isNonNegNumber(data.totalAmount, 10000000)
+        && data.status in ['aguardando_pagamento', 'pago', 'enviado', 'cancelado']
+        && data.paymentMethod in ['pix', 'link_externo', 'pendente_configuracao']
+        && isValidString(data.buyerName, 1, 120)
+        && isValidString(data.buyerContact, 1, 160)
+        && isValidString(data.shippingAddress, 0, 400)
+        && isValidString(data.notes, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function expectedOrderUnitPrice(bookData, format) {
+      return format == 'ebook'
+        ? bookData.pricing.ebook
+        : format == 'audiobook'
+          ? bookData.pricing.audiobook
+          : bookData.pricing.print;
+    }
+
+    function isOrderFormatEnabled(bookData, format) {
+      return (format == 'ebook' && bookData.formats.ebook == true)
+        || (format == 'audiobook' && bookData.formats.audiobook == true)
+        || (format == 'fisico' && bookData.formats.print == true);
+    }
+
+    function isOrderShippingValid(data) {
+      let storePath = /databases/$(database)/documents/stores/$(data.sellerId);
+      return data.format != 'fisico'
+        ? data.shippingFee == 0
+        : (
+            (exists(storePath) && (
+              data.shippingFee == 0
+              || math.abs(data.shippingFee - get(storePath).data.printShippingFlatFee) <= 0.01
+            ))
+            || (!exists(storePath) && data.shippingFee == 0)
+          );
+    }
+
+    function isOrderPricingValid(data) {
+      let bookData = get(/databases/$(database)/documents/books/$(data.bookId)).data;
+      let expectedUnit = expectedOrderUnitPrice(bookData, data.format);
+      return isOrderFormatEnabled(bookData, data.format)
+        && expectedUnit is number
+        && math.abs(data.unitPrice - expectedUnit) <= 0.01
+        && isOrderShippingValid(data)
+        && math.abs(data.totalAmount - ((data.unitPrice * data.quantity) + data.shippingFee)) <= 0.02;
+    }
+
+    // --- Collection: /books/{bookId} ---
+    match /books/{bookId} {
+      allow get: if isValidId(bookId) && (
+        existing().status == 'publicado' ||
+        isOwner(existing().ownerId) ||
+        isCreator()
+      );
+
+      allow list: if resource.data.status == 'publicado'
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid)
+        || isCreator();
+
+      allow create: if isCreator()
+        && isValidId(bookId)
+        && isValidBook(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isCreator()
+        && isValidId(bookId)
+        && isValidBook(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'subtitle', 'authorName', 'coAuthors', 'category',
+            'language', 'synopsis', 'keywords', 'isbn', 'publisher',
+            'ageRating', 'year', 'copyrightHolder', 'allowSampleRead',
+            'wordCount', 'chapterCount', 'formats', 'pricing', 'cover',
+            'printSpec', 'audiobookInfo', 'prepress', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        );
+
+      allow delete: if isCreator()
+        && isValidId(bookId)
+        && (isOwner(existing().ownerId) || isBootstrapOwner() || isSuperAdmin());
+
+      // --- Subcollection: /books/{bookId}/chapters/{chapterId} ---
+      match /chapters/{chapterId} {
+        allow get: if isValidId(bookId) && isValidId(chapterId) && (
+          isOwner(existing().ownerId) ||
+          isCreator() ||
+          hasBookEntitlement(bookId) ||
+          (
+            existing().isSample == true &&
+            get(/databases/$(database)/documents/books/$(bookId)).data.status == 'publicado'
+          )
+        );
+
+        allow list: if (isSignedIn() && resource.data.ownerId == request.auth.uid)
+          || isCreator()
+          || hasBookEntitlement(bookId)
+          || (
+            resource.data.isSample == true &&
+            get(/databases/$(database)/documents/books/$(bookId)).data.status == 'publicado'
+          );
+
+        allow create: if isCreator()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && isValidChapter(incoming(), bookId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/books/$(bookId))
+          && (
+            incoming().ownerId == request.auth.uid ||
+            incoming().ownerId == get(/databases/$(database)/documents/books/$(bookId)).data.ownerId
+          );
+
+        allow update: if isCreator()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && isValidChapter(incoming(), bookId)
+          && (isOwner(existing().ownerId) || isCreator())
+          && incoming().ownerId == existing().ownerId
+          && incoming().bookId == existing().bookId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'type', 'orderIndex', 'content', 'wordCount',
+            'isSample', 'audioUrl', 'audioDurationSec', 'audioSourceType',
+            'updatedAt'
+          ]);
+
+        allow delete: if isCreator()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && (isOwner(existing().ownerId) || isCreator());
+      }
+    }
+
+    // --- Collection: /stores/{ownerId} ---
+    match /stores/{ownerId} {
+      allow get: if isValidId(ownerId) && (
+        isOwner(ownerId) ||
+        resource == null ||
+        existing().showPublicCheckout == true
+      );
+
+      allow list: if false;
+
+      allow create: if isCreator()
+        && isValidId(ownerId)
+        && isOwner(ownerId)
+        && isValidStorePublic(incoming(), ownerId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isCreator()
+        && isValidId(ownerId)
+        && isOwner(ownerId)
+        && isValidStorePublic(incoming(), ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'storeName', 'tagline', 'showPublicCheckout', 'paymentConfigured',
+          'pixEnabled', 'pixKey', 'pixReceiverName', 'pixCity', 'externalProvider',
+          'externalCheckoutUrl', 'externalInstructions', 'printShippingNote',
+          'printShippingFlatFee', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      // --- Subcollection: /stores/{ownerId}/private/{docId} ---
+      match /private/{docId} {
+        allow get: if isValidId(ownerId) && isValidId(docId) && isOwner(ownerId);
+        allow list: if false;
+
+        allow create: if isCreator()
+          && isValidId(ownerId)
+          && isValidId(docId)
+          && isOwner(ownerId)
+          && isValidStorePrivate(incoming(), ownerId)
+          && incoming().updatedAt == request.time;
+
+        allow update: if isCreator()
+          && isValidId(ownerId)
+          && isValidId(docId)
+          && isOwner(ownerId)
+          && isValidStorePrivate(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'contactEmail', 'gatewayNotes', 'royaltyPercent', 'kenpRateBrl', 'audioRatePerMinBrl', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+    }
+
+    // --- Collection: /orders/{orderId} ---
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (
+        existing().buyerId == request.auth.uid ||
+        existing().sellerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.buyerId == request.auth.uid ||
+        resource.data.sellerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().buyerId == request.auth.uid
+        && incoming().status == 'aguardando_pagamento'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/books/$(incoming().bookId))
+        && get(/databases/$(database)/documents/books/$(incoming().bookId)).data.status == 'publicado'
+        && get(/databases/$(database)/documents/books/$(incoming().bookId)).data.ownerId == incoming().sellerId
+        && isOrderPricingValid(incoming());
+
+      allow update: if isSignedIn()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().buyerId == existing().buyerId
+        && incoming().sellerId == existing().sellerId
+        && incoming().bookId == existing().bookId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (existing().sellerId == request.auth.uid || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+          )
+          || (
+            existing().buyerId == request.auth.uid
+            && existing().status == 'aguardando_pagamento'
+            && incoming().status == 'cancelado'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection: /entitlements/{entitlementId} ---
+    match /entitlements/{entitlementId} {
+      allow get: if isValidId(entitlementId) && isSignedIn() && (
+        existing().buyerId == request.auth.uid ||
+        existing().sellerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.buyerId == request.auth.uid ||
+        resource.data.sellerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(entitlementId)
+        && isValidEntitlement(incoming())
+        && (incoming().sellerId == request.auth.uid || isAdmin())
+        && entitlementId == (incoming().buyerId + '_' + incoming().bookId)
+        && incoming().grantedAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/books/$(incoming().bookId));
+
+      allow update: if isSignedIn()
+        && isValidId(entitlementId)
+        && isValidEntitlement(incoming())
+        && (existing().sellerId == request.auth.uid || isAdmin())
+        && incoming().buyerId == existing().buyerId
+        && incoming().sellerId == existing().sellerId
+        && incoming().bookId == existing().bookId
+        && incoming().grantedAt == existing().grantedAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'hasEbook', 'hasAudiobook', 'hasPrint', 'orderId', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // --- Collection: /readingLogs/{logId} ---
+    match /readingLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (
+        existing().readerId == request.auth.uid ||
+        existing().authorId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.readerId == request.auth.uid ||
+        resource.data.authorId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidReadingLog(incoming())
+        && incoming().readerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/books/$(incoming().bookId))
+        && get(/databases/$(database)/documents/books/$(incoming().bookId)).data.ownerId == incoming().authorId;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // --- Collection: /admins/{adminUid} ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (
+        (isSignedIn() && request.auth.uid == adminUid) || isAdmin()
+      );
+      allow list: if isAdmin();
+
+      allow create: if isValidId(adminUid)
+        && incoming().keys().hasAll(['email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && isValidString(incoming().email, 3, 160)
+        && isValidString(incoming().displayName, 1, 120)
+        && incoming().role in ['super_admin', 'financeiro', 'operacoes']
+        && incoming().active is bool
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrapOwner() && request.auth.uid == adminUid && incoming().role == 'super_admin' && incoming().active == true)
+          || isSuperAdmin()
+        );
+
+      allow update: if isValidId(adminUid)
+        && isSuperAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().role in ['super_admin', 'financeiro', 'operacoes']
+        && incoming().active is bool
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- Collection: /platformConfig/{configId} ---
+    match /platformConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'finance';
+      allow list: if false;
+
+      allow create, update: if isValidId(configId)
+        && configId == 'finance'
+        && isAdmin()
+        && incoming().keys().hasAll([
+          'pixOfficialLink', 'pixKey', 'pixKeyValidated', 'pixQrCodeUrl',
+          'pixReceiverName', 'pixInstructions', 'nubankInstitution', 'nubankBankCode',
+          'nubankAgency', 'nubankAccount', 'wiseReceiverName', 'wiseNotes',
+          'commissionPercent', 'supportContactEmail', 'supportContactWhatsapp', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'pixOfficialLink', 'pixKey', 'pixKeyValidated', 'pixQrCodeUrl',
+          'pixReceiverName', 'pixInstructions', 'nubankInstitution', 'nubankBankCode',
+          'nubankAgency', 'nubankAccount', 'wiseReceiverName', 'wiseNotes',
+          'commissionPercent', 'supportContactEmail', 'supportContactWhatsapp', 'updatedAt'
+        ])
+        && isValidString(incoming().pixOfficialLink, 0, 500)
+        && (incoming().pixOfficialLink == '' || incoming().pixOfficialLink.matches('^https?://.*'))
+        && isValidString(incoming().pixKey, 0, 160)
+        && incoming().pixKeyValidated is bool
+        && isValidString(incoming().pixQrCodeUrl, 0, 1000)
+        && (incoming().pixQrCodeUrl == '' || incoming().pixQrCodeUrl.matches('^https?://.*') || incoming().pixQrCodeUrl.matches('^/assets/.*'))
+        && isValidString(incoming().pixReceiverName, 0, 140)
+        && isValidString(incoming().pixInstructions, 0, 1000)
+        && isValidString(incoming().nubankInstitution, 0, 120)
+        && isValidString(incoming().nubankBankCode, 0, 16)
+        && isValidString(incoming().nubankAgency, 0, 16)
+        && isValidString(incoming().nubankAccount, 0, 32)
+        && isValidString(incoming().wiseReceiverName, 0, 140)
+        && isValidString(incoming().wiseNotes, 0, 600)
+        && isNonNegNumber(incoming().commissionPercent, 100)
+        && isValidString(incoming().supportContactEmail, 0, 160)
+        && isValidString(incoming().supportContactWhatsapp, 0, 40)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // --- Collection: /payouts/{payoutId} ---
+    match /payouts/{payoutId} {
+      allow get: if isValidId(payoutId) && (isAdmin() || (isSignedIn() && existing().recipientId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.recipientId == request.auth.uid);
+
+      allow create: if isValidId(payoutId)
+        && isAdmin()
+        && incoming().keys().hasAll([
+          'type', 'status', 'recipientId', 'recipientName', 'orderId',
+          'amount', 'method', 'reference', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'type', 'status', 'recipientId', 'recipientName', 'orderId',
+          'amount', 'method', 'reference', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && incoming().type in ['repasse_autor', 'saque', 'reembolso', 'estorno']
+        && incoming().status in ['pendente', 'processando', 'concluido', 'cancelado']
+        && isValidString(incoming().recipientId, 0, 128)
+        && isValidString(incoming().recipientName, 1, 140)
+        && isValidString(incoming().orderId, 0, 128)
+        && isNonNegNumber(incoming().amount, 10000000)
+        && isValidString(incoming().method, 0, 80)
+        && isValidString(incoming().reference, 0, 200)
+        && isValidString(incoming().notes, 0, 600)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(payoutId)
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status in ['pendente', 'processando', 'concluido', 'cancelado']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reference', 'notes', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- Collection: /categories/{categoryId} ---
+    match /categories/{categoryId} {
+      allow get, list: if resource.data.active == true || isAdmin();
+      allow create, update: if isValidId(categoryId)
+        && isAdmin()
+        && incoming().keys().hasAll(['name', 'description', 'active', 'createdAt'])
+        && incoming().keys().hasOnly(['name', 'description', 'active', 'createdAt'])
+        && isValidString(incoming().name, 2, 80)
+        && isValidString(incoming().description, 0, 240)
+        && incoming().active is bool;
+      allow delete: if false;
+    }
+
+    // --- Collection: /supportTickets/{ticketId} ---
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isValidId(ticketId)
+        && isSignedIn()
+        && incoming().keys().hasAll([
+          'userId', 'userName', 'userEmail', 'subject', 'message',
+          'orderId', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'userId', 'userName', 'userEmail', 'subject', 'message',
+          'orderId', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && incoming().userId == request.auth.uid
+        && isValidString(incoming().userName, 1, 120)
+        && isValidString(incoming().userEmail, 3, 160)
+        && isValidString(incoming().subject, 3, 140)
+        && isValidString(incoming().message, 5, 2000)
+        && isValidString(incoming().orderId, 0, 128)
+        && incoming().status == 'aberto'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(ticketId)
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status in ['aberto', 'em_analise', 'resolvido', 'cancelado']
+        && isValidString(incoming().adminNote, 0, 1000)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- Collection: /adminLogs/{logId} ---
+    match /adminLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && incoming().keys().hasAll(['adminId', 'adminEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && incoming().keys().hasOnly(['adminId', 'adminEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && incoming().adminId == request.auth.uid
+        && isValidString(incoming().adminEmail, 3, 160)
+        && isValidString(incoming().action, 2, 100)
+        && isValidString(incoming().targetType, 2, 60)
+        && isValidString(incoming().targetId, 0, 128)
+        && isValidString(incoming().details, 0, 600)
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
