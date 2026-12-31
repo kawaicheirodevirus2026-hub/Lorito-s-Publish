@@ -2575,9 +2575,124 @@ async function startServer() {
     });
   }
 
+  interface StripeSubscriptionRecord {
+    buyerId: string;
+    subscriptionId: string;
+    customerId: string;
+    status: string;
+    currentPeriodEnd: number;
+    planPriceBrl: number;
+    updatedAt: number;
+  }
+
+  const stripeActiveSubsMap = new Map<string, StripeSubscriptionRecord>();
+  const stripeSubSyncCache = new Map<
+    string,
+    { syncedAt: number; record: StripeSubscriptionRecord | null }
+  >();
+
+  function getSubscriptionPriceBrl(): number {
+    const raw = Number((process.env.SUBSCRIPTION_PRICE_BRL || '').trim().replace(',', '.'));
+    if (Number.isFinite(raw) && raw >= 5 && raw <= 500) {
+      return Math.round(raw * 100) / 100;
+    }
+    return 10.4;
+  }
+
+  function isSubRecordActive(rec: StripeSubscriptionRecord | null | undefined): boolean {
+    if (!rec) return false;
+    const statusOk = rec.status === 'active' || rec.status === 'trialing';
+    if (!statusOk) return false;
+    return rec.currentPeriodEnd === 0 || rec.currentPeriodEnd > Date.now();
+  }
+
+  function recordStripeSubscriptionObject(sub: any): StripeSubscriptionRecord | null {
+    if (!sub || typeof sub !== 'object') return null;
+    const meta = sub.metadata || {};
+    const buyerId = typeof meta.buyerId === 'string' ? meta.buyerId.trim() : '';
+    const subId = typeof sub.id === 'string' ? sub.id.trim() : '';
+    if (!SAFE_ID_RE.test(buyerId) || !subId) return null;
+    const unitAmt = Number(sub?.items?.data?.[0]?.price?.unit_amount) || 0;
+    const rec: StripeSubscriptionRecord = {
+      buyerId,
+      subscriptionId: subId,
+      customerId: typeof sub.customer === 'string' ? sub.customer.trim() : '',
+      status: String(sub.status || ''),
+      currentPeriodEnd: (Number(sub.current_period_end) || 0) * 1000,
+      planPriceBrl: unitAmt > 0 ? Math.round(unitAmt) / 100 : getSubscriptionPriceBrl(),
+      updatedAt: Date.now(),
+    };
+    stripeActiveSubsMap.set(buyerId, rec);
+    stripeSubSyncCache.set(buyerId, { syncedAt: Date.now(), record: rec });
+    return rec;
+  }
+
+  async function syncBuyerStripeSubscription(
+    buyerId: string
+  ): Promise<StripeSubscriptionRecord | null> {
+    if (!buyerId || !SAFE_ID_RE.test(buyerId)) return null;
+    const cached = stripeSubSyncCache.get(buyerId);
+    if (cached && Date.now() - cached.syncedAt < STRIPE_SYNC_TTL_MS) {
+      return cached.record || stripeActiveSubsMap.get(buyerId) || null;
+    }
+
+    const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+    if (!stripeKey) {
+      return stripeActiveSubsMap.get(buyerId) || null;
+    }
+
+    try {
+      const resp = await fetch('https://api.stripe.com/v1/subscriptions?status=all&limit=50', {
+        headers: { Authorization: `Bearer ${stripeKey}` },
+      });
+      if (resp.ok) {
+        const data = (await resp.json().catch(() => ({}))) as { data?: any[] };
+        let best: StripeSubscriptionRecord | null = null;
+        for (const sub of data.data || []) {
+          if (sub?.metadata?.buyerId !== buyerId) continue;
+          const rec = recordStripeSubscriptionObject(sub);
+          if (!rec) continue;
+          if (!best || (isSubRecordActive(rec) && !isSubRecordActive(best)) || rec.currentPeriodEnd > best.currentPeriodEnd) {
+            best = rec;
+          }
+        }
+        stripeSubSyncCache.set(buyerId, { syncedAt: Date.now(), record: best });
+        if (best) return best;
+      }
+    } catch {
+      // Keep webhook-confirmed record on transient network error
+    }
+    return stripeActiveSubsMap.get(buyerId) || null;
+  }
+
   function recordStripeSessionPaid(session: any): StripeEntitlementRecord | null {
-    if (!session || session.payment_status !== 'paid') return null;
+    if (!session) return null;
     const meta = session.metadata || {};
+    if (session.mode === 'subscription' || meta.kind === 'club_monthly') {
+      const buyerId = typeof meta.buyerId === 'string' ? meta.buyerId.trim() : '';
+      const subId = typeof session.subscription === 'string' ? session.subscription.trim() : '';
+      if (SAFE_ID_RE.test(buyerId) && (session.payment_status === 'paid' || session.status === 'complete')) {
+        const existing = stripeActiveSubsMap.get(buyerId);
+        const rec: StripeSubscriptionRecord = {
+          buyerId,
+          subscriptionId: subId || existing?.subscriptionId || '',
+          customerId: typeof session.customer === 'string' ? session.customer.trim() : existing?.customerId || '',
+          status: 'active',
+          currentPeriodEnd:
+            existing?.currentPeriodEnd && existing.currentPeriodEnd > Date.now()
+              ? existing.currentPeriodEnd
+              : Date.now() + 32 * 24 * 60 * 60 * 1000,
+          planPriceBrl: (Number(session.amount_total) || 0) > 0
+            ? Math.round(Number(session.amount_total)) / 100
+            : getSubscriptionPriceBrl(),
+          updatedAt: Date.now(),
+        };
+        stripeActiveSubsMap.set(buyerId, rec);
+        stripeSubSyncCache.set(buyerId, { syncedAt: Date.now(), record: rec });
+      }
+      return null;
+    }
+    if (session.payment_status !== 'paid') return null;
     const buyerId = typeof meta.buyerId === 'string' ? meta.buyerId.trim() : '';
     const bookId = typeof meta.bookId === 'string' ? meta.bookId.trim() : '';
     const format = typeof meta.format === 'string' ? meta.format.trim() : '';
@@ -2655,6 +2770,20 @@ async function startServer() {
   ): Promise<StripeEntitlementRecord | null> {
     if (!buyerId || !bookId) return null;
     const direct = stripeWebhookConfirmedMap.get(`${buyerId}_${bookId}`);
+    if (direct && direct.hasEbook && direct.hasAudiobook) return direct;
+    const sub = await syncBuyerStripeSubscription(buyerId);
+    if (isSubRecordActive(sub)) {
+      return {
+        buyerId,
+        bookId,
+        hasEbook: true,
+        hasAudiobook: true,
+        hasPrint: Boolean(direct?.hasPrint),
+        orderId: direct?.orderId || sub?.subscriptionId || 'club_monthly',
+        sessionId: direct?.sessionId || sub?.subscriptionId || '',
+        paidAt: direct?.paidAt || sub?.updatedAt || Date.now(),
+      };
+    }
     if (direct) return direct;
     const all = await syncBuyerStripePurchases(buyerId);
     return all.get(`${buyerId}_${bookId}`) || null;
@@ -2689,12 +2818,16 @@ async function startServer() {
   }
 
   app.get('/api/payments/config', (_req: Request, res: Response) => {
-    const stripeConfigured = Boolean((process.env.STRIPE_SECRET_KEY || '').trim());
+    const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+    const stripeConfigured = Boolean(stripeKey);
     const webhookConfigured = Boolean((process.env.STRIPE_WEBHOOK_SECRET || '').trim());
+    const stripeLiveMode = stripeKey.startsWith('sk_live_');
     res.setHeader('Cache-Control', 'no-store');
     return res.json({
       stripeConfigured,
       webhookConfigured,
+      stripeLiveMode,
+      subscriptionPriceBrl: getSubscriptionPriceBrl(),
       mode: stripeConfigured ? 'gateway' : 'manual',
     });
   });
@@ -2849,6 +2982,12 @@ async function startServer() {
           event?.type === 'checkout.session.async_payment_succeeded'
         ) {
           recordStripeSessionPaid(event.data?.object);
+        } else if (
+          event?.type === 'customer.subscription.created' ||
+          event?.type === 'customer.subscription.updated' ||
+          event?.type === 'customer.subscription.deleted'
+        ) {
+          recordStripeSubscriptionObject(event.data?.object);
         }
         return res.json({ received: true });
       } catch {
@@ -2918,6 +3057,207 @@ async function startServer() {
         paidAt: r.paidAt,
       })),
     });
+  });
+
+  app.get('/api/payments/subscription/status', async (req: Request, res: Response) => {
+    const auth = await tryVerifyAuth(req);
+    if (!auth) {
+      return res.status(401).json({ error: 'Autenticação necessária.' });
+    }
+    const sub = await syncBuyerStripeSubscription(auth.user.uid);
+    const active = isSubRecordActive(sub);
+    return res.json({
+      active,
+      status: sub?.status || 'none',
+      currentPeriodEnd: sub?.currentPeriodEnd || 0,
+      planPriceBrl: sub?.planPriceBrl || getSubscriptionPriceBrl(),
+      subscriptionId: sub?.subscriptionId || '',
+    });
+  });
+
+  app.post('/api/payments/subscription/checkout', async (req: Request, res: Response) => {
+    const auth = await tryVerifyAuth(req);
+    if (!auth) {
+      return res.status(401).json({ error: 'Faça login para assinar o clube.' });
+    }
+    const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+    if (!stripeKey) {
+      return res.status(501).json({
+        error: 'A assinatura mensal pela Stripe ainda não está configurada neste servidor.',
+      });
+    }
+    try {
+      const priceBrl = getSubscriptionPriceBrl();
+      const rawOrigin = String(process.env.APP_URL || '').trim();
+      const host = req.get('x-forwarded-host') || req.get('host') || '';
+      const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+      const fallbackBase = host ? `${proto}://${host}` : '';
+      const appBaseUrl = (rawOrigin || fallbackBase).replace(/\/+$/, '');
+
+      const params = new URLSearchParams({
+        mode: 'subscription',
+        client_reference_id: `sub_${auth.user.uid}`,
+        'line_items[0][price_data][currency]': 'brl',
+        'line_items[0][price_data][unit_amount]': String(Math.round(priceBrl * 100)),
+        'line_items[0][price_data][recurring][interval]': 'month',
+        'line_items[0][price_data][product_data][name]': "Clube Lorito's Publish — Acesso Total",
+        'line_items[0][price_data][product_data][description]':
+          'Leitura completa de todos os eBooks e audiolivros publicados no catálogo.',
+        'line_items[0][quantity]': '1',
+        'metadata[kind]': 'club_monthly',
+        'metadata[buyerId]': auth.user.uid,
+        'subscription_data[metadata][kind]': 'club_monthly',
+        'subscription_data[metadata][buyerId]': auth.user.uid,
+      });
+      if (auth.user.email) {
+        params.set('customer_email', auth.user.email);
+      }
+      if (/^https?:\/\//i.test(appBaseUrl)) {
+        params.set('success_url', `${appBaseUrl}/?checkout=assinatura&session_id={CHECKOUT_SESSION_ID}`);
+        params.set('cancel_url', `${appBaseUrl}/?checkout=cancelado`);
+      }
+
+      const resp = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: params.toString(),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        id?: string;
+        url?: string;
+        error?: { message?: string };
+      };
+      if (!resp.ok || !data.url) {
+        return res
+          .status(502)
+          .json({ error: data.error?.message || 'Não foi possível criar a assinatura na Stripe.' });
+      }
+      return res.json({
+        sessionId: data.id || '',
+        checkoutUrl: data.url,
+        planPriceBrl: priceBrl,
+      });
+    } catch (err: any) {
+      console.error('[subscription-checkout] error:', err?.message || err);
+      return res.status(502).json({ error: 'Falha ao iniciar a assinatura mensal agora.' });
+    }
+  });
+
+  app.post('/api/payments/subscription/portal', async (req: Request, res: Response) => {
+    const auth = await tryVerifyAuth(req);
+    if (!auth) {
+      return res.status(401).json({ error: 'Autenticação necessária.' });
+    }
+    const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+    if (!stripeKey) {
+      return res.status(501).json({ error: 'Stripe não configurada neste servidor.' });
+    }
+    const sub = await syncBuyerStripeSubscription(auth.user.uid);
+    if (!sub?.customerId) {
+      return res.status(404).json({ error: 'Nenhuma assinatura encontrada para esta conta.' });
+    }
+    try {
+      const rawOrigin = String(process.env.APP_URL || '').trim();
+      const host = req.get('x-forwarded-host') || req.get('host') || '';
+      const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+      const returnUrl = (rawOrigin || (host ? `${proto}://${host}` : '')).replace(/\/+$/, '');
+      const params = new URLSearchParams({ customer: sub.customerId });
+      if (/^https?:\/\//i.test(returnUrl)) {
+        params.set('return_url', `${returnUrl}/livros`);
+      }
+      const resp = await fetch('https://api.stripe.com/v1/billing_portal/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: params.toString(),
+      });
+      const data = (await resp.json().catch(() => ({}))) as { url?: string; error?: { message?: string } };
+      if (!resp.ok || !data.url) {
+        return res.status(502).json({
+          error:
+            data.error?.message ||
+            'Ative o Portal do Cliente no painel da Stripe para gerenciar assinaturas.',
+        });
+      }
+      return res.json({ portalUrl: data.url });
+    } catch {
+      return res.status(502).json({ error: 'Não foi possível abrir o portal da assinatura.' });
+    }
+  });
+
+  app.get('/api/payments/stripe/summary', async (req: Request, res: Response) => {
+    const auth = await tryVerifyAuth(req);
+    if (!auth) {
+      return res.status(401).json({ error: 'Autenticação necessária.' });
+    }
+    if (!auth.user.isOwner) {
+      const adminDoc = await firestoreGetDoc(`admins/${auth.user.uid}`, auth.token).catch(() => null);
+      if (!adminDoc || adminDoc.active !== true) {
+        return res.status(403).json({ error: 'Acesso restrito ao proprietário.' });
+      }
+    }
+    const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+    if (!stripeKey) {
+      return res.json({
+        configured: false,
+        liveMode: false,
+        activeSubscribers: 0,
+        mrrBrl: 0,
+        paidOrdersRevenueBrl: 0,
+        paidOrdersCount: 0,
+        subscriptionPriceBrl: getSubscriptionPriceBrl(),
+      });
+    }
+    try {
+      const [subsResp, sessionsResp] = await Promise.all([
+        fetch('https://api.stripe.com/v1/subscriptions?status=active&limit=100', {
+          headers: { Authorization: `Bearer ${stripeKey}` },
+        }),
+        fetch('https://api.stripe.com/v1/checkout/sessions?limit=100', {
+          headers: { Authorization: `Bearer ${stripeKey}` },
+        }),
+      ]);
+      let activeSubscribers = 0;
+      let mrrCents = 0;
+      if (subsResp.ok) {
+        const subsData = (await subsResp.json().catch(() => ({}))) as { data?: any[] };
+        for (const s of subsData.data || []) {
+          if (s?.status === 'active' || s?.status === 'trialing') {
+            activeSubscribers += 1;
+            const unit = Number(s?.items?.data?.[0]?.price?.unit_amount) || 0;
+            const qty = Number(s?.items?.data?.[0]?.quantity) || 1;
+            mrrCents += unit * qty;
+          }
+        }
+      }
+      let paidOrdersCount = 0;
+      let paidOrdersCents = 0;
+      if (sessionsResp.ok) {
+        const sessData = (await sessionsResp.json().catch(() => ({}))) as { data?: any[] };
+        for (const s of sessData.data || []) {
+          if (s?.payment_status === 'paid' && s?.mode === 'payment') {
+            paidOrdersCount += 1;
+            paidOrdersCents += Number(s?.amount_total) || 0;
+          }
+        }
+      }
+      return res.json({
+        configured: true,
+        liveMode: stripeKey.startsWith('sk_live_'),
+        activeSubscribers,
+        mrrBrl: Math.round(mrrCents) / 100,
+        paidOrdersRevenueBrl: Math.round(paidOrdersCents) / 100,
+        paidOrdersCount,
+        subscriptionPriceBrl: getSubscriptionPriceBrl(),
+      });
+    } catch {
+      return res.status(502).json({ error: 'Não foi possível consultar o resumo da Stripe.' });
+    }
   });
 
   app.post('/api/admin/upload-pix-qr', async (req: Request, res: Response) => {

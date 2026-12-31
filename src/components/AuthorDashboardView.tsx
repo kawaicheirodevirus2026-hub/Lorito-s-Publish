@@ -24,6 +24,16 @@ import { BRAND_ICON_SRC, BRAND_NAME } from '../lib/assets';
 import { AppRouteId } from '../lib/router';
 import { BookCoverPreview } from './BookCoverPreview';
 
+export interface StripeSummarySnapshot {
+  configured: boolean;
+  liveMode: boolean;
+  activeSubscribers: number;
+  mrrBrl: number;
+  paidOrdersRevenueBrl: number;
+  paidOrdersCount: number;
+  subscriptionPriceBrl: number;
+}
+
 interface AuthorDashboardViewProps {
   userName: string;
   userEmail: string;
@@ -31,6 +41,7 @@ interface AuthorDashboardViewProps {
   orders: Order[];
   readingLogs: ReadingLog[];
   storePrivate: StorePrivate | null;
+  stripeSummary?: StripeSummarySnapshot | null;
   onNavigate: (route: AppRouteId) => void;
   onCreateNewBook: () => void;
   onEditBook: (book: Book) => void;
@@ -45,6 +56,7 @@ export function AuthorDashboardView({
   orders,
   readingLogs,
   storePrivate,
+  stripeSummary,
   onNavigate,
   onCreateNewBook,
   onEditBook,
@@ -226,12 +238,20 @@ export function AuthorDashboardView({
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="bg-surface border border-hairline rounded-xl p-6 flex items-center justify-between gap-4">
               <div className="space-y-1">
-                <p className="text-xs font-medium text-ink-muted">Royalties estimados</p>
+                <p className="text-xs font-medium text-ink-muted">
+                  Receita real confirmada
+                  {stripeSummary?.configured && !stripeSummary.liveMode ? ' (Stripe em teste)' : ''}
+                </p>
                 <p className="font-mono text-3xl font-semibold tabular-nums text-accent">
-                  {formatCurrencyBRL(stats.availableRoyalties)}
+                  {formatCurrencyBRL(
+                    stats.grossRevenue +
+                      (stripeSummary?.liveMode ? stripeSummary.mrrBrl + stripeSummary.paidOrdersRevenueBrl : 0)
+                  )}
                 </p>
                 <p className="text-xs text-ink-muted">
-                  Base: {stats.royaltyPct}% vendas + leituras e minutos registrados
+                  {stripeSummary?.configured
+                    ? `${stripeSummary.activeSubscribers} assinatura(s) ativa(s) · MRR ${formatCurrencyBRL(stripeSummary.mrrBrl)} · Pix/pedidos pagos: ${formatCurrencyBRL(stats.grossRevenue)}`
+                    : `Pedidos pagos (Pix): ${formatCurrencyBRL(stats.grossRevenue)} · Leituras/áudio são apenas métrica interna`}
                 </p>
               </div>
               <button

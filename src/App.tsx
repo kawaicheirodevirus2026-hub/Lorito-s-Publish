@@ -56,7 +56,7 @@ import {
 } from './lib/firestoreService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
-import { StorefrontView } from './components/StorefrontView';
+import { StorefrontView, SubscriptionStatusSnapshot } from './components/StorefrontView';
 import { StudioView } from './components/StudioView';
 import { CatalogView } from './components/CatalogView';
 import { PaymentsView } from './components/PaymentsView';
@@ -75,7 +75,7 @@ import {
   HowToPublishView,
   PricingRoyaltiesView,
 } from './components/PublicPages';
-import { AuthorDashboardView } from './components/AuthorDashboardView';
+import { AuthorDashboardView, StripeSummarySnapshot } from './components/AuthorDashboardView';
 import {
   applyPalette,
   getStoredPalette,
@@ -202,6 +202,8 @@ function AppContent() {
   const [publishedBooks, setPublishedBooks] = useState<Book[]>([]);
   const [myBooks, setMyBooks] = useState<Book[]>([]);
   const coverAutoSyncDoneRef = useRef<Set<string>>(new Set());
+  const [coverSyncBusy, setCoverSyncBusy] = useState(false);
+  const [coverSyncMessage, setCoverSyncMessage] = useState<string>('');
   const [loadingPublic, setLoadingPublic] = useState(true);
   const [loadingMine, setLoadingMine] = useState(false);
 
@@ -218,6 +220,11 @@ function AppContent() {
   const [stripePurchases, setStripePurchases] = useState<
     Array<{ bookId: string; hasEbook: boolean; hasAudiobook: boolean; hasPrint: boolean; orderId: string; paidAt: number }>
   >([]);
+  const [stripeConfigured, setStripeConfigured] = useState(false);
+  const [subscriptionStatus, setSubscriptionStatus] = useState<SubscriptionStatusSnapshot | null>(null);
+  const [subscriptionCheckoutUrl, setSubscriptionCheckoutUrl] = useState('');
+  const [subscriptionBusy, setSubscriptionBusy] = useState(false);
+  const [stripeSummary, setStripeSummary] = useState<StripeSummarySnapshot | null>(null);
   const [readingLogs, setReadingLogs] = useState<ReadingLog[]>([]);
   const [storeConfigCache, setStoreConfigCache] = useState<Record<string, StorePublic | null>>({});
 
@@ -303,13 +310,61 @@ function AppContent() {
           hasPrint: Boolean(prev?.hasPrint || sp.hasPrint),
         });
       }
+      if (subscriptionStatus?.active) {
+        for (const pubBook of publishedBooks) {
+          const prev = map.get(pubBook.id);
+          map.set(pubBook.id, {
+            id: prev?.id || `sub_${user.uid}_${pubBook.id}`,
+            buyerId: user.uid,
+            sellerId: prev?.sellerId || pubBook.ownerId,
+            bookId: pubBook.id,
+            bookTitle: prev?.bookTitle || pubBook.title,
+            orderId: prev?.orderId || subscriptionStatus.subscriptionId || 'club_monthly',
+            hasEbook: true,
+            hasAudiobook: true,
+            hasPrint: Boolean(prev?.hasPrint),
+          });
+        }
+      }
     }
     return Array.from(map.values());
-  }, [entitlements, stripePurchases, user?.uid]);
+  }, [entitlements, stripePurchases, subscriptionStatus, publishedBooks, user?.uid]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch('/api/payments/config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { stripeConfigured?: boolean; subscriptionPriceBrl?: number } | null) => {
+        if (cancelled || !data) return;
+        setStripeConfigured(Boolean(data.stripeConfigured));
+        if (typeof data.subscriptionPriceBrl === 'number' && data.subscriptionPriceBrl > 0) {
+          setSubscriptionStatus((prev) =>
+            prev
+              ? { ...prev, planPriceBrl: data.subscriptionPriceBrl || prev.planPriceBrl }
+              : {
+                  active: false,
+                  status: 'none',
+                  currentPeriodEnd: 0,
+                  planPriceBrl: data.subscriptionPriceBrl || 10.4,
+                  subscriptionId: '',
+                }
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) {
       setStripePurchases([]);
+      setSubscriptionStatus((prev) =>
+        prev ? { ...prev, active: false, status: 'none', currentPeriodEnd: 0, subscriptionId: '' } : null
+      );
+      setSubscriptionCheckoutUrl('');
+      setStripeSummary(null);
       return;
     }
     let cancelled = false;
@@ -320,16 +375,23 @@ function AppContent() {
         const checkoutStatus = params.get('checkout');
         const sessionId = params.get('session_id');
 
-        if (checkoutStatus === 'sucesso' && sessionId) {
+        if ((checkoutStatus === 'sucesso' || checkoutStatus === 'assinatura') && sessionId) {
           const verifyResp = await fetch(
             `/api/payments/stripe/verify?sessionId=${encodeURIComponent(sessionId)}`,
             { headers: { Authorization: `Bearer ${token}` } }
           );
-          const verifyData = (await verifyResp.json().catch(() => ({}))) as { paid?: boolean };
+          const verifyData = (await verifyResp.json().catch(() => ({}))) as {
+            paid?: boolean;
+            status?: string;
+          };
           if (!cancelled) {
             window.history.replaceState({}, '', window.location.pathname);
-            if (verifyResp.ok && verifyData.paid) {
-              notify('Pagamento confirmado pela Stripe! Seu acesso foi liberado.');
+            if (verifyResp.ok && (verifyData.paid || verifyData.status === 'complete')) {
+              notify(
+                checkoutStatus === 'assinatura'
+                  ? 'Assinatura ativada pela Stripe! Todo o catálogo digital foi liberado.'
+                  : 'Pagamento confirmado pela Stripe! Seu acesso foi liberado.'
+              );
             }
           }
         } else if (checkoutStatus === 'cancelado' && !cancelled) {
@@ -337,14 +399,32 @@ function AppContent() {
           notify('Checkout cancelado. Seu pedido continua disponível.');
         }
 
-        const listResp = await fetch('/api/payments/stripe/my-purchases', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const [listResp, subResp] = await Promise.all([
+          fetch('/api/payments/stripe/my-purchases', {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          fetch('/api/payments/subscription/status', {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ]);
         if (!cancelled && listResp.ok) {
           const data = (await listResp.json().catch(() => ({}))) as {
             purchases?: typeof stripePurchases;
           };
           setStripePurchases(Array.isArray(data.purchases) ? data.purchases : []);
+        }
+        if (!cancelled && subResp.ok) {
+          const subData = (await subResp.json().catch(() => null)) as SubscriptionStatusSnapshot | null;
+          if (subData) setSubscriptionStatus(subData);
+        }
+        if (!cancelled && isOwnerEmail(user.email)) {
+          const sumResp = await fetch('/api/payments/stripe/summary', {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!cancelled && sumResp.ok) {
+            const sumData = (await sumResp.json().catch(() => null)) as StripeSummarySnapshot | null;
+            if (sumData) setStripeSummary(sumData);
+          }
         }
       } catch {
         // ignore transient sync error
@@ -354,6 +434,63 @@ function AppContent() {
       cancelled = true;
     };
   }, [user?.uid]);
+
+  const handleStartSubscription = async () => {
+    if (!user) {
+      go('login');
+      return;
+    }
+    setSubscriptionBusy(true);
+    try {
+      const token = await user.getIdToken();
+      const resp = await fetch('/api/payments/subscription/checkout', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        checkoutUrl?: string;
+        error?: string;
+      };
+      if (!resp.ok || !data.checkoutUrl) {
+        notify(data.error || 'Não foi possível iniciar a assinatura agora.');
+        return;
+      }
+      setSubscriptionCheckoutUrl(data.checkoutUrl);
+      notify('Link seguro da Stripe pronto! Clique em "Finalizar na Stripe".');
+    } catch {
+      notify('Falha de conexão ao preparar a assinatura.');
+    } finally {
+      setSubscriptionBusy(false);
+    }
+  };
+
+  const handleManageSubscription = async () => {
+    if (!user) return;
+    setSubscriptionBusy(true);
+    try {
+      const token = await user.getIdToken();
+      const resp = await fetch('/api/payments/subscription/portal', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        portalUrl?: string;
+        error?: string;
+      };
+      if (!resp.ok || !data.portalUrl) {
+        notify(data.error || 'Não foi possível abrir o portal da assinatura.');
+        return;
+      }
+      window.location.href = data.portalUrl;
+    } catch {
+      notify('Falha ao abrir o portal da assinatura.');
+    } finally {
+      setSubscriptionBusy(false);
+    }
+  };
 
   // Load user-owned books, store settings, orders, entitlements, and reading logs
   const refreshOwnerData = async (uid: string, email: string) => {
@@ -415,107 +552,133 @@ function AppContent() {
       }
 
       // Migrate any covers still stored only in this browser's IndexedDB to Cloudinary + Firestore
-      void (async () => {
-        try {
-          const storage = await fetchFilesStorageStatus();
-          if (!storage.cloudinaryConfigured) return;
-          const isOwner = isOwnerEmail(email);
-          let syncedCount = 0;
-          let failedCount = 0;
-          let lastError = '';
-
-          for (const book of books) {
-            if (!isOwner && book.ownerId !== uid) continue;
-            const slots: Array<{
-              slot: 'front' | 'back' | 'digital';
-              key: 'imageUrl' | 'backImageUrl' | 'digitalImageUrl';
-            }> = [
-              { slot: 'front', key: 'imageUrl' },
-              { slot: 'back', key: 'backImageUrl' },
-              { slot: 'digital', key: 'digitalImageUrl' },
-            ];
-            let nextBook: Book | null = null;
-
-            for (const { slot, key } of slots) {
-              if ((book.cover[key] || '').trim()) continue;
-              const syncId = `${book.id}__${slot}`;
-              if (coverAutoSyncDoneRef.current.has(syncId)) continue;
-              coverAutoSyncDoneRef.current.add(syncId);
-
-              const rec = await getLocalCoverImage(book.id, slot).catch(() => null);
-              if (!rec?.blob) continue;
-
-              const rawMime = (rec.mimeType || rec.blob.type || 'image/png').toLowerCase().split(';')[0];
-              const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
-              if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp') {
-                failedCount += 1;
-                lastError = `Formato não suportado (${mime}). Use PNG, JPG ou WEBP.`;
-                continue;
-              }
-
-              try {
-                const uploaded = await uploadBookFileToCloudinary({
-                  bookId: book.id,
-                  bookOwnerId: book.ownerId,
-                  docId: `cover_${slot}`,
-                  fileName: rec.fileName || `${slot}.png`,
-                  mimeType: mime,
-                  kind: 'cover',
-                  blob: rec.blob,
-                });
-                if (!uploaded.uploaded?.secureUrl) {
-                  failedCount += 1;
-                  lastError = 'Upload não retornou URL pública.';
-                  continue;
-                }
-
-                const base: Book = nextBook ?? book;
-                nextBook = {
-                  ...base,
-                  cover: {
-                    ...base.cover,
-                    [key]: uploaded.uploaded.secureUrl,
-                  },
-                };
-                syncedCount += 1;
-              } catch (err) {
-                failedCount += 1;
-                lastError = err instanceof Error ? err.message : 'Falha no envio para o Cloudinary.';
-              }
-            }
-
-            if (nextBook) {
-              const saved = nextBook;
-              try {
-                await saveBookUpdate(saved);
-                setMyBooks((prev) => prev.map((b) => (b.id === saved.id ? saved : b)));
-                if (saved.status === 'publicado') {
-                  setPublishedBooks((prev) => prev.map((b) => (b.id === saved.id ? saved : b)));
-                }
-                setActiveBook((prev) => (prev && prev.id === saved.id ? saved : prev));
-              } catch (err) {
-                failedCount += 1;
-                lastError = err instanceof Error ? err.message : 'Erro ao salvar URL da capa no banco.';
-              }
-            }
-          }
-
-          if (syncedCount > 0) {
-            notify(
-              `${syncedCount} capa${syncedCount > 1 ? 's' : ''} sincronizada${syncedCount > 1 ? 's' : ''} com a nuvem — agora aparecem em todos os dispositivos.`
-            );
-          } else if (failedCount > 0) {
-            notify(`Falha ao sincronizar ${failedCount} capa(s): ${lastError}`);
-          }
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Erro desconhecido.';
-          notify(`Erro ao verificar capas na nuvem: ${msg}`);
-        }
-      })();
+      void syncLocalCoversToCloud(books, uid, email, false);
     } catch {
       notify('Não foi possível carregar todos os seus dados do Firebase.');
     } finally {
       setLoadingMine(false);
+    }
+  };
+
+  const syncLocalCoversToCloud = async (
+    booksList: Book[],
+    uid: string,
+    email: string,
+    manual: boolean
+  ) => {
+    setCoverSyncBusy(true);
+    try {
+      const storage = await fetchFilesStorageStatus();
+      if (!storage.cloudinaryConfigured) {
+        if (manual) {
+          setCoverSyncMessage(
+            'Cloudinary não está configurado neste servidor. Adicione CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY e CLOUDINARY_API_SECRET.'
+          );
+        }
+        return;
+      }
+      const isOwner = isOwnerEmail(email);
+      let foundLocal = 0;
+      let syncedCount = 0;
+      let failedCount = 0;
+      let lastError = '';
+
+      for (const book of booksList) {
+        if (!isOwner && book.ownerId !== uid) continue;
+        const slots: Array<{
+          slot: 'front' | 'back' | 'digital';
+          key: 'imageUrl' | 'backImageUrl' | 'digitalImageUrl';
+        }> = [
+          { slot: 'front', key: 'imageUrl' },
+          { slot: 'back', key: 'backImageUrl' },
+          { slot: 'digital', key: 'digitalImageUrl' },
+        ];
+        let nextBook: Book | null = null;
+
+        for (const { slot, key } of slots) {
+          if ((book.cover[key] || '').trim()) continue;
+          const syncId = `${book.id}__${slot}`;
+          if (!manual && coverAutoSyncDoneRef.current.has(syncId)) continue;
+          coverAutoSyncDoneRef.current.add(syncId);
+
+          const rec = await getLocalCoverImage(book.id, slot).catch(() => null);
+          if (!rec?.blob) continue;
+          foundLocal += 1;
+
+          const rawMime = (rec.mimeType || rec.blob.type || 'image/png').toLowerCase().split(';')[0];
+          const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+          if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp') {
+            failedCount += 1;
+            lastError = `Formato não suportado (${mime}). Use PNG, JPG ou WEBP.`;
+            continue;
+          }
+
+          try {
+            const uploaded = await uploadBookFileToCloudinary({
+              bookId: book.id,
+              bookOwnerId: book.ownerId,
+              docId: `cover_${slot}`,
+              fileName: rec.fileName || `${slot}.png`,
+              mimeType: mime,
+              kind: 'cover',
+              blob: rec.blob,
+            });
+            if (!uploaded.uploaded?.secureUrl) {
+              failedCount += 1;
+              lastError = 'Upload não retornou URL pública.';
+              continue;
+            }
+
+            const base: Book = nextBook ?? book;
+            nextBook = {
+              ...base,
+              cover: {
+                ...base.cover,
+                [key]: uploaded.uploaded.secureUrl,
+              },
+            };
+            syncedCount += 1;
+          } catch (err) {
+            failedCount += 1;
+            lastError = err instanceof Error ? err.message : 'Falha no envio para o Cloudinary.';
+          }
+        }
+
+        if (nextBook) {
+          const saved = nextBook;
+          try {
+            await saveBookUpdate(saved);
+            setMyBooks((prev) => prev.map((b) => (b.id === saved.id ? saved : b)));
+            if (saved.status === 'publicado') {
+              setPublishedBooks((prev) => prev.map((b) => (b.id === saved.id ? saved : b)));
+            }
+            setActiveBook((prev) => (prev && prev.id === saved.id ? saved : prev));
+          } catch (err) {
+            failedCount += 1;
+            lastError = err instanceof Error ? err.message : 'Erro ao salvar URL da capa no banco.';
+          }
+        }
+      }
+
+      if (syncedCount > 0 && failedCount === 0) {
+        const msg = `${syncedCount} capa${syncedCount > 1 ? 's' : ''} enviada${syncedCount > 1 ? 's' : ''} para a nuvem — agora aparecem em loritosdigital.online.`;
+        setCoverSyncMessage('');
+        notify(msg, 7000);
+      } else if (failedCount > 0) {
+        const msg = `Erro ao enviar ${failedCount} capa(s): ${lastError}`;
+        setCoverSyncMessage(msg);
+        notify(msg, 9000);
+      } else if (manual && foundLocal === 0) {
+        setCoverSyncMessage(
+          'Nenhuma capa local foi encontrada neste navegador. Abra o livro em Estúdio → 5. Capa e Editora e envie a imagem novamente.'
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro desconhecido.';
+      setCoverSyncMessage(`Erro ao sincronizar capas: ${msg}`);
+      if (manual) notify(`Erro ao sincronizar capas: ${msg}`, 8000);
+    } finally {
+      setCoverSyncBusy(false);
     }
   };
 
@@ -1296,6 +1459,30 @@ function AppContent() {
       />
 
       <main className="flex-1">
+        {isCreator && user && myBooks.some((b) => b.status === 'publicado' && !(b.cover.imageUrl || '').trim()) && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 text-amber-950">
+            <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs sm:text-sm space-y-0.5">
+                <p className="font-semibold">
+                  {myBooks.filter((b) => b.status === 'publicado' && !(b.cover.imageUrl || '').trim()).length}{' '}
+                  livro(s) publicado(s) ainda estão com a capa salva só neste navegador.
+                </p>
+                <p className="text-amber-800">
+                  {coverSyncMessage ||
+                    'Clique no botão ao lado para enviar as capas para a nuvem e exibi-las em loritosdigital.online.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={coverSyncBusy}
+                onClick={() => void syncLocalCoversToCloud(myBooks, user.uid, user.email || '', true)}
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60 cursor-pointer shrink-0"
+              >
+                {coverSyncBusy ? 'Enviando capas...' : 'Sincronizar capas para a nuvem'}
+              </button>
+            </div>
+          </div>
+        )}
         {route === 'inicio' && (
           <HomeView
             publishedBooks={storefrontBooks}
@@ -1317,7 +1504,13 @@ function AppContent() {
             isSignedIn={Boolean(user)}
             isCreator={isCreator}
             initialTab={route === 'biblioteca' ? 'biblioteca' : 'vitrine'}
+            stripeConfigured={stripeConfigured}
+            subscriptionStatus={subscriptionStatus}
+            subscriptionCheckoutUrl={subscriptionCheckoutUrl}
+            subscriptionBusy={subscriptionBusy}
             onRequestSignIn={handleSignIn}
+            onStartSubscription={handleStartSubscription}
+            onManageSubscription={handleManageSubscription}
             onStartPublishing={() => {
               if (!user) {
                 go('login');
@@ -1421,6 +1614,7 @@ function AppContent() {
             orders={sellerOrders}
             readingLogs={readingLogs}
             storePrivate={storePrivate}
+            stripeSummary={stripeSummary}
             onNavigate={go}
             onCreateNewBook={() => void handleCreateNewBook()}
             onEditBook={(b) => void handleEditBook(b)}

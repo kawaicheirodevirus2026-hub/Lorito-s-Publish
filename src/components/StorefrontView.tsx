@@ -17,6 +17,14 @@ import { HERO_IMAGE_SRC } from '../lib/assets';
 type FilterMode = 'todos' | 'ebook' | 'audiobook' | 'fisico';
 type StoreTab = 'vitrine' | 'biblioteca';
 
+export interface SubscriptionStatusSnapshot {
+  active: boolean;
+  status: string;
+  currentPeriodEnd: number;
+  planPriceBrl: number;
+  subscriptionId: string;
+}
+
 interface StorefrontViewProps {
   books: Book[];
   isLoading: boolean;
@@ -25,7 +33,13 @@ interface StorefrontViewProps {
   isSignedIn: boolean;
   isCreator: boolean;
   initialTab?: StoreTab;
+  stripeConfigured?: boolean;
+  subscriptionStatus?: SubscriptionStatusSnapshot | null;
+  subscriptionCheckoutUrl?: string;
+  subscriptionBusy?: boolean;
   onRequestSignIn: () => Promise<void>;
+  onStartSubscription?: () => Promise<void>;
+  onManageSubscription?: () => Promise<void>;
   onStartPublishing: () => void;
   onReadSample: (book: Book) => void;
   onListenSample: (book: Book) => void;
@@ -43,7 +57,13 @@ export function StorefrontView({
   isSignedIn,
   isCreator,
   initialTab = 'vitrine',
+  stripeConfigured = false,
+  subscriptionStatus = null,
+  subscriptionCheckoutUrl = '',
+  subscriptionBusy = false,
   onRequestSignIn,
+  onStartSubscription,
+  onManageSubscription,
   onStartPublishing,
   onReadSample,
   onListenSample,
@@ -195,11 +215,84 @@ export function StorefrontView({
           </div>
           <div>
             <h2 className="font-serif text-lg font-semibold text-ink">
-              03. Receita por páginas lidas
+              03. Clube mensal de leitura e áudio
             </h2>
             <p className="text-sm text-ink-muted leading-relaxed mt-1.5">
-              No modelo Kindle Unlimited, cada página lida ou minuto ouvido gera receita estimada contabilizada diretamente ao criador.
+              Assinantes pagam uma mensalidade real para liberar todo o catálogo de eBooks e audiolivros, sustentando os ganhos por leitura.
             </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Monthly Reading & Audiobook Club */}
+      <section className="max-w-7xl mx-auto px-5 sm:px-8">
+        <div className="bg-surface border border-hairline rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-wide text-accent">
+              Assinatura Mensal · Acesso Total
+            </p>
+            <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+              Leia e ouça todos os livros publicados por{' '}
+              <span className="font-mono text-accent">
+                {formatCurrencyBRL(subscriptionStatus?.planPriceBrl || 10.4)}/mês
+              </span>
+            </h2>
+            <p className="text-sm text-ink-muted leading-relaxed">
+              Liberação imediata de todos os eBooks e audiolivros do catálogo enquanto a assinatura estiver ativa. Cancele quando quiser pelo portal seguro da Stripe.
+            </p>
+            {subscriptionStatus?.active && (
+              <p className="text-xs font-medium text-emerald-700 pt-1">
+                Sua assinatura está ativa
+                {subscriptionStatus.currentPeriodEnd > 0
+                  ? ` até ${new Date(subscriptionStatus.currentPeriodEnd).toLocaleDateString('pt-BR')}.`
+                  : '.'}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            {subscriptionStatus?.active ? (
+              <button
+                type="button"
+                disabled={subscriptionBusy}
+                onClick={() => void onManageSubscription?.()}
+                className="px-5 py-3 text-sm font-semibold bg-paper border border-hairline text-ink rounded-lg hover:border-accent/50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {subscriptionBusy ? 'Abrindo...' : 'Gerenciar assinatura'}
+              </button>
+            ) : !isSignedIn ? (
+              <button
+                type="button"
+                onClick={() => void onRequestSignIn()}
+                className="px-5 py-3 text-sm font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover cursor-pointer whitespace-nowrap"
+              >
+                Entrar para assinar
+              </button>
+            ) : subscriptionCheckoutUrl ? (
+              <a
+                href={subscriptionCheckoutUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center px-5 py-3 text-sm font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover whitespace-nowrap"
+              >
+                Finalizar na Stripe →
+              </a>
+            ) : stripeConfigured ? (
+              <button
+                type="button"
+                disabled={subscriptionBusy}
+                onClick={() => void onStartSubscription?.()}
+                className="px-5 py-3 text-sm font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {subscriptionBusy
+                  ? 'Preparando checkout...'
+                  : `Assinar por ${formatCurrencyBRL(subscriptionStatus?.planPriceBrl || 10.4)}/mês`}
+              </button>
+            ) : (
+              <span className="text-xs font-medium text-ink-muted bg-paper border border-hairline rounded-lg px-4 py-2.5">
+                Assinatura no cartão indisponível até ativar a Stripe no servidor
+              </span>
+            )}
           </div>
         </div>
       </section>
