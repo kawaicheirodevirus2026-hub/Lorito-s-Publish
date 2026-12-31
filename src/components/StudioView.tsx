@@ -1133,13 +1133,38 @@ export function StudioView({
             />
 
             <div className="space-y-3 pt-2 border-t border-hairline">
-              <div>
-                <h3 className="font-serif text-xl font-semibold text-ink">
-                  Editor manual de capítulos
-                </h3>
-                <p className="text-xs text-ink-muted">
-                  Ajuste, reordene ou edite qualquer capítulo importado aqui mesmo — as mudanças aparecem na prévia diagramada acima.
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-serif text-xl font-semibold text-ink">
+                    Editor manual de capítulos
+                  </h3>
+                  <p className="text-xs text-ink-muted">
+                    Ajuste, reordene ou libere qualquer capítulo grátis para leitura e áudio aqui mesmo.
+                  </p>
+                </div>
+                <div className="text-xs px-3 py-1.5 rounded-lg border border-hairline bg-surface text-ink-muted">
+                  {(() => {
+                    const released = sortedChapters.filter((c) => c.isSample);
+                    if (released.length === 0) {
+                      return (
+                        <span>
+                          Nenhum capítulo liberado grátis na prévia
+                        </span>
+                      );
+                    }
+                    const previewTitles = released.slice(0, 2).map((c) => c.title).join(', ');
+                    const more = released.length > 2 ? ` +${released.length - 2}` : '';
+                    return (
+                      <span>
+                        <strong className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                          Liberado ({released.length}):
+                        </strong>{' '}
+                        {previewTitles}
+                        {more}
+                      </span>
+                    );
+                  })()}
+                </div>
               </div>
               <div className="grid lg:grid-cols-[290px_1fr] gap-6 items-start">
             <aside className="bg-surface border border-hairline rounded-xl p-4 space-y-4">
@@ -1189,34 +1214,60 @@ export function StudioView({
                         </p>
                       </button>
 
-                      <div className="flex items-center justify-end gap-1 mt-2 pt-2 border-t border-hairline/70">
+                      <div className="flex items-center justify-between gap-1 mt-2 pt-2 border-t border-hairline/70">
                         <button
                           type="button"
-                          disabled={idx === 0}
-                          onClick={() => void handleMoveChapter(ch.id, -1)}
-                          className="p-1 text-ink-muted hover:text-ink disabled:opacity-30 cursor-pointer"
-                          aria-label="Mover capítulo para cima"
+                          onClick={() => {
+                            const updated: Chapter = { ...ch, isSample: !ch.isSample };
+                            void onUpdateChapter(updated).then(() => {
+                              if (draftChapter?.id === ch.id) {
+                                setDraftChapter(updated);
+                              }
+                              onNotify(
+                                updated.isSample
+                                  ? `"${ch.title}" liberado na prévia (leitura e áudio).`
+                                  : `"${ch.title}" removido da prévia gratuita.`
+                              );
+                            });
+                          }}
+                          className={`px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer whitespace-nowrap transition-colors ${
+                            ch.isSample
+                              ? 'bg-emerald-600/15 border-emerald-600/40 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-paper border-hairline text-ink-muted hover:text-ink'
+                          }`}
+                          title="Alternar liberação gratuita na prévia (leitura e áudio)"
                         >
-                          <ArrowUp className="w-3.5 h-3.5" />
+                          {ch.isSample ? 'Liberado' : 'Liberar'}
                         </button>
-                        <button
-                          type="button"
-                          disabled={idx === sortedChapters.length - 1}
-                          onClick={() => void handleMoveChapter(ch.id, 1)}
-                          className="p-1 text-ink-muted hover:text-ink disabled:opacity-30 cursor-pointer"
-                          aria-label="Mover capítulo para baixo"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPendingDeleteChapter(ch)}
-                          className="p-1 text-ink-muted hover:text-danger cursor-pointer"
-                          aria-label={`Excluir ${ch.title}`}
-                          title="Excluir capítulo"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => void handleMoveChapter(ch.id, -1)}
+                            className="p-1 text-ink-muted hover:text-ink disabled:opacity-30 cursor-pointer"
+                            aria-label="Mover capítulo para cima"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === sortedChapters.length - 1}
+                            onClick={() => void handleMoveChapter(ch.id, 1)}
+                            className="p-1 text-ink-muted hover:text-ink disabled:opacity-30 cursor-pointer"
+                            aria-label="Mover capítulo para baixo"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteChapter(ch)}
+                            className="p-1 text-ink-muted hover:text-danger cursor-pointer"
+                            aria-label={`Excluir ${ch.title}`}
+                            title="Excluir capítulo"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </li>
                   );
@@ -1226,6 +1277,39 @@ export function StudioView({
 
             {draftChapter ? (
               <div className="bg-surface border border-hairline rounded-xl p-6 sm:p-8 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-hairline">
+                  <label className="inline-flex items-center gap-2 text-sm font-medium text-ink cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftChapter.isSample}
+                      onChange={(e) => {
+                        const updated: Chapter = {
+                          ...draftChapter,
+                          isSample: e.target.checked,
+                        };
+                        setDraftChapter(updated);
+                        void onUpdateChapter(updated).then(() => {
+                          onNotify(
+                            updated.isSample
+                              ? `"${updated.title}" liberado grátis na prévia (leitura e áudio).`
+                              : `"${updated.title}" bloqueado (somente para quem comprar ou assinar).`
+                          );
+                        });
+                      }}
+                      className="accent-accent w-4 h-4 cursor-pointer"
+                    />
+                    Liberar este capítulo grátis na prévia (leitura e áudio)
+                  </label>
+                  <span
+                    className={`text-[11px] font-semibold px-2.5 py-1 rounded-md border ${
+                      draftChapter.isSample
+                        ? 'bg-emerald-600/15 border-emerald-600/40 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-paper border-hairline text-ink-muted'
+                    }`}
+                  >
+                    {draftChapter.isSample ? 'Capítulo liberado' : 'Bloqueado (pago)'}
+                  </span>
+                </div>
                 <div className="grid sm:grid-cols-[1fr_180px] gap-4">
                   <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-ink-muted">Título da seção</span>
@@ -1312,19 +1396,7 @@ export function StudioView({
                   />
                 </label>
 
-                <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-hairline">
-                  <label className="inline-flex items-center gap-2 text-sm text-ink/80 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={draftChapter.isSample}
-                      onChange={(e) =>
-                        setDraftChapter({ ...draftChapter, isSample: e.target.checked })
-                      }
-                      className="accent-accent w-4 h-4"
-                    />
-                    Liberar este capítulo grátis na prévia (leitura e áudio)
-                  </label>
-
+                <div className="flex flex-wrap items-center justify-end gap-4 pt-3 border-t border-hairline">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"

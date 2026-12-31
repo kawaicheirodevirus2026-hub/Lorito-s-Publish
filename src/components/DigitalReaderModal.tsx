@@ -326,6 +326,27 @@ export function DigitalReaderModal({
         />
       </div>
 
+      {/* Mobile Theme Selector (Papel / Sépia / Noturno) */}
+      <div
+        className={`flex md:hidden items-center justify-between gap-2 px-4 py-2 border-b ${st.border} ${st.panel}`}
+      >
+        <span className={`text-[11px] font-medium ${st.muted}`}>Tema de leitura</span>
+        <div className={`flex items-center border ${st.border} rounded-lg overflow-hidden`}>
+          {(['papel', 'sepia', 'noturno'] as ReaderTheme[]).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTheme(t)}
+              className={`px-3 py-1 text-xs font-medium cursor-pointer whitespace-nowrap ${
+                theme === t ? 'bg-accent text-on-accent' : st.muted
+              }`}
+            >
+              {THEME_STYLES[t].label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Body */}
       <div className="flex-1 flex overflow-hidden relative">
         {showToc && (

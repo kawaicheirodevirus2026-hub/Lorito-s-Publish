@@ -47,6 +47,7 @@ export interface ParsedChapterDraft {
   content: string;
   wordCount: number;
   selected: boolean;
+  isSample?: boolean;
   titleColor?: string;
   headingKind?: HeadingKind;
 }

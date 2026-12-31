@@ -1030,7 +1030,10 @@ export function ManuscriptTypesetWorkspace({
           orderIndex: startIndex + i,
           content: finalContent,
           wordCount: countWords(finalContent),
-          isSample: importMode === 'replace' && i === 0,
+          isSample:
+            typeof draft.isSample === 'boolean'
+              ? draft.isSample
+              : importMode === 'replace' && i === 0,
           audioUrl: '',
           audioDurationSec: 0,
           audioSourceType: 'nenhum',
@@ -2061,7 +2064,12 @@ export function ManuscriptTypesetWorkspace({
 
                 {/* Detected chapters list */}
                 <div className="max-h-[260px] overflow-y-auto divide-y divide-hairline border-y border-hairline">
-                  {parsedResult.chapters.map((ch) => (
+                  {parsedResult.chapters.map((ch, idx) => {
+                    const isSampleChecked =
+                      typeof ch.isSample === 'boolean'
+                        ? ch.isSample
+                        : importMode === 'replace' && idx === 0;
+                    return (
                     <div key={ch.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center gap-2.5">
                       <input
                         type="checkbox"
@@ -2098,11 +2106,24 @@ export function ManuscriptTypesetWorkspace({
                           </option>
                         ))}
                       </select>
+                      <button
+                        type="button"
+                        onClick={() => updateParsedChapter(ch.id, { isSample: !isSampleChecked })}
+                        className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md border shrink-0 cursor-pointer whitespace-nowrap transition-colors ${
+                          isSampleChecked
+                            ? 'bg-emerald-600/15 border-emerald-600/40 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-surface border-hairline text-ink-muted hover:text-ink'
+                        }`}
+                        title="Liberar este capítulo grátis na prévia (leitura e áudio)"
+                      >
+                        {isSampleChecked ? 'Liberado' : 'Liberar'}
+                      </button>
                       <span className="text-[11px] font-mono tabular-nums text-ink-muted shrink-0 w-20 text-right">
                         {ch.wordCount.toLocaleString('pt-BR')} pal.
                       </span>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Import options + confirm */}
