@@ -486,6 +486,36 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["readerId", "authorId", "bookId", "bookTitle", "mode", "pagesRead", "minutesListened", "isSample", "createdAt"]
+    },
+    "BookReview": {
+      "title": "BookReview",
+      "description": "Avaliação pública de um leitor (1 a 5 estrelas e comentário opcional) para um livro publicado. Um registro por leitor por livro.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "bookId", "bookTitle", "rating", "comment", "createdAt", "updatedAt"]
+    },
+    "PlatformReview": {
+      "title": "PlatformReview",
+      "description": "Avaliação pública de um leitor ou visitante autenticado sobre a plataforma Lorito's Publish. Um registro por usuário.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "rating", "comment", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -516,6 +546,14 @@
     "/readingLogs/{logId}": {
       "schema": { "$ref": "#/entities/ReadingLog" },
       "description": "Sessões de leitura e audição contabilizadas para receita do criador."
+    },
+    "/bookReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/BookReview" },
+      "description": "Avaliações e comentários públicos dos leitores sobre livros publicados (ID determinístico userId_bookId)."
+    },
+    "/platformReviews/{userId}": {
+      "schema": { "$ref": "#/entities/PlatformReview" },
+      "description": "Avaliações e comentários públicos sobre a plataforma Lorito's Publish (ID igual ao userId)."
     }
   }
 }

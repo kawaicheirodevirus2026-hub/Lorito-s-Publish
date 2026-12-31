@@ -27,6 +27,7 @@ import {
   getDefaultNeuralVoice,
   getNeuralVoicesForLang,
   getRankedVoices,
+  getSpeechChunkMaxLen,
   normalizeSupportedLang,
   pickBestVoice,
   splitTextIntoSpeechChunks,
@@ -211,9 +212,9 @@ export function AudiobookPlayerModal({
 
   const speechChunks = useMemo(() => {
     if (!current) return [];
-    // 260-char chunks stay fast and reliable on Edge TTS (especially Russian) while dual-Audio prebuffering eliminates pauses
-    return splitTextIntoSpeechChunks(buildChapterSpeechText(current), 260);
-  }, [current?.id, current?.title, current?.content]);
+    const maxLen = getSpeechChunkMaxLen(selectedLang, book.language);
+    return splitTextIntoSpeechChunks(buildChapterSpeechText(current), maxLen);
+  }, [current?.id, current?.title, current?.content, selectedLang, book.language]);
 
   // Discover and rank browser voices across the 8 allowed languages
   useEffect(() => {
@@ -816,7 +817,8 @@ export function AudiobookPlayerModal({
         setDuration(estSec);
         setSourceLabel('sintese');
         if (autoStart) {
-          const nextChunks = splitTextIntoSpeechChunks(buildChapterSpeechText(current), 260);
+          const maxLen = getSpeechChunkMaxLen(selectedLangRef.current, book.language);
+          const nextChunks = splitTextIntoSpeechChunks(buildChapterSpeechText(current), maxLen);
           startFreeNarration(nextChunks, 0, current);
         }
       }
@@ -1148,8 +1150,16 @@ export function AudiobookPlayerModal({
                     setIsTranslatedNarration(false);
                     setSpeechError('');
                     persistVoicePref(nextLang, '');
-                    if (isPlaying) {
-                      startFreeNarration(speechChunks, chunkIndex);
+                    if (current) {
+                      const nextChunks = splitTextIntoSpeechChunks(
+                        buildChapterSpeechText(current),
+                        getSpeechChunkMaxLen(nextLang, book.language)
+                      );
+                      const safeIdx = Math.min(chunkIndex, Math.max(0, nextChunks.length - 1));
+                      setChunkIndex(safeIdx);
+                      if (isPlaying) {
+                        startFreeNarration(nextChunks, safeIdx);
+                      }
                     }
                   }}
                   className="px-3 py-2 text-xs bg-surface border border-hairline rounded-lg"

@@ -18,6 +18,7 @@ import {
   AdminRole,
   AdminUser,
   Book,
+  BookReview,
   CategoryItem,
   Chapter,
   Entitlement,
@@ -26,6 +27,7 @@ import {
   PayoutRecord,
   PayoutStatus,
   PlatformFinanceConfig,
+  PlatformReview,
   ReadingLog,
   StorePrivate,
   StorePublic,
@@ -1207,6 +1209,173 @@ export async function fetchAdminLogs(): Promise<AdminLog[]> {
     return snap.docs.map((d) => ({ ...(d.data() as Omit<AdminLog, 'id'>), id: d.id }));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+// --- Reader Reviews: Books & Platform ---
+export async function fetchBookReviews(maxCount = 200): Promise<BookReview[]> {
+  const path = 'bookReviews';
+  try {
+    const q = query(
+      collection(db, path),
+      where('rating', '>=', 1),
+      where('rating', '<=', 5),
+      limit(maxCount)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ ...(d.data() as Omit<BookReview, 'id'>), id: d.id }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveBookReview(input: {
+  userId: string;
+  userName: string;
+  bookId: string;
+  bookTitle: string;
+  rating: number;
+  comment: string;
+}): Promise<BookReview> {
+  const reviewId = `${input.userId}_${input.bookId}`;
+  const path = `bookReviews/${reviewId}`;
+  const ref = doc(db, 'bookReviews', reviewId);
+  const safeRating = Math.max(1, Math.min(5, Math.round(Number(input.rating) || 5)));
+  const safeName = clampString((input.userName || 'Leitor').trim() || 'Leitor', FIELD_LIMITS.reviewUserName);
+  const safeTitle = clampString((input.bookTitle || 'Livro').trim() || 'Livro', FIELD_LIMITS.title);
+  const safeComment = clampString((input.comment || '').trim(), FIELD_LIMITS.reviewComment);
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        userName: safeName,
+        bookTitle: safeTitle,
+        rating: safeRating,
+        comment: safeComment,
+        updatedAt: serverTimestamp(),
+      });
+      const prev = existingSnap.data() as Omit<BookReview, 'id'>;
+      return {
+        ...prev,
+        id: reviewId,
+        userName: safeName,
+        bookTitle: safeTitle,
+        rating: safeRating,
+        comment: safeComment,
+        updatedAt: new Date(),
+      };
+    }
+    await setDoc(ref, {
+      userId: input.userId,
+      userName: safeName,
+      bookId: input.bookId,
+      bookTitle: safeTitle,
+      rating: safeRating,
+      comment: safeComment,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const now = new Date();
+    return {
+      id: reviewId,
+      userId: input.userId,
+      userName: safeName,
+      bookId: input.bookId,
+      bookTitle: safeTitle,
+      rating: safeRating,
+      comment: safeComment,
+      createdAt: now,
+      updatedAt: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteBookReview(reviewId: string): Promise<void> {
+  const path = `bookReviews/${reviewId}`;
+  try {
+    await deleteDoc(doc(db, 'bookReviews', reviewId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchPlatformReviews(maxCount = 120): Promise<PlatformReview[]> {
+  const path = 'platformReviews';
+  try {
+    const q = query(
+      collection(db, path),
+      where('rating', '>=', 1),
+      where('rating', '<=', 5),
+      limit(maxCount)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ ...(d.data() as Omit<PlatformReview, 'id'>), id: d.id }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function savePlatformReview(input: {
+  userId: string;
+  userName: string;
+  rating: number;
+  comment: string;
+}): Promise<PlatformReview> {
+  const path = `platformReviews/${input.userId}`;
+  const ref = doc(db, 'platformReviews', input.userId);
+  const safeRating = Math.max(1, Math.min(5, Math.round(Number(input.rating) || 5)));
+  const safeName = clampString((input.userName || 'Leitor').trim() || 'Leitor', FIELD_LIMITS.reviewUserName);
+  const safeComment = clampString((input.comment || '').trim(), FIELD_LIMITS.reviewComment);
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        userName: safeName,
+        rating: safeRating,
+        comment: safeComment,
+        updatedAt: serverTimestamp(),
+      });
+      const prev = existingSnap.data() as Omit<PlatformReview, 'id'>;
+      return {
+        ...prev,
+        id: input.userId,
+        userName: safeName,
+        rating: safeRating,
+        comment: safeComment,
+        updatedAt: new Date(),
+      };
+    }
+    await setDoc(ref, {
+      userId: input.userId,
+      userName: safeName,
+      rating: safeRating,
+      comment: safeComment,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const now = new Date();
+    return {
+      id: input.userId,
+      userId: input.userId,
+      userName: safeName,
+      rating: safeRating,
+      comment: safeComment,
+      createdAt: now,
+      updatedAt: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deletePlatformReview(userId: string): Promise<void> {
+  const path = `platformReviews/${userId}`;
+  try {
+    await deleteDoc(doc(db, 'platformReviews', userId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

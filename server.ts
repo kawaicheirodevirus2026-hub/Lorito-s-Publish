@@ -1921,7 +1921,7 @@ async function startServer() {
   ];
 
   const FREE_NEURAL_VOICE_MAP = new Map(FREE_NEURAL_VOICES.map((v) => [v.id, v]));
-  const FREE_TTS_MAX_TEXT_LEN = 500;
+  const FREE_TTS_MAX_TEXT_LEN = 900;
   const FREE_TTS_MAX_AUDIO_BYTES = 2 * 1024 * 1024;
   const FREE_TTS_MIN_AUDIO_BYTES = 501;
   const FREE_TTS_TIMEOUT_MS = 16000;
@@ -2101,7 +2101,7 @@ async function startServer() {
     if (sl && sl !== tl) {
       const mm = await translateViaMyMemory(rawText, sl, tl);
       if (mm) {
-        const out = { text: mm.slice(0, 700), translated: true };
+        const out = { text: mm.slice(0, 880), translated: true };
         setCachedTranslation(cacheKey, out);
         return out;
       }
@@ -2119,7 +2119,7 @@ async function startServer() {
             hasTargetScript(c5.text, rawText, tl))
       );
       const out = {
-        text: (translated ? c5.text : rawText).slice(0, 700),
+        text: (translated ? c5.text : rawText).slice(0, 880),
         translated,
       };
       setCachedTranslation(cacheKey, out);

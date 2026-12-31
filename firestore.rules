@@ -780,5 +780,87 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update, delete: if false;
     }
+
+    // --- Validation Blueprints: Reviews ---
+    function isValidBookReview(data) {
+      return data.keys().hasAll(['userId', 'userName', 'bookId', 'bookTitle', 'rating', 'comment', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'userName', 'bookId', 'bookTitle', 'rating', 'comment', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && isValidString(data.userName, 1, 80)
+        && isValidId(data.bookId)
+        && isValidString(data.bookTitle, 1, 160)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && isValidString(data.comment, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformReview(data) {
+      return data.keys().hasAll(['userId', 'userName', 'rating', 'comment', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'userName', 'rating', 'comment', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && isValidString(data.userName, 1, 80)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && isValidString(data.comment, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /bookReviews/{reviewId} (no PII, 1 review per reader per book) ---
+    match /bookReviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if resource.data.rating >= 1 && resource.data.rating <= 5;
+
+      allow create: if isVerified()
+        && isValidId(reviewId)
+        && isValidBookReview(incoming())
+        && incoming().userId == request.auth.uid
+        && reviewId == (request.auth.uid + '_' + incoming().bookId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/books/$(incoming().bookId))
+        && get(/databases/$(database)/documents/books/$(incoming().bookId)).data.status == 'publicado';
+
+      allow update: if isVerified()
+        && isValidId(reviewId)
+        && isValidBookReview(incoming())
+        && incoming().userId == existing().userId
+        && incoming().userId == request.auth.uid
+        && incoming().bookId == existing().bookId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'userName', 'bookTitle', 'updatedAt']);
+
+      allow delete: if isVerified()
+        && isValidId(reviewId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /platformReviews/{userId} (no PII, 1 review per user) ---
+    match /platformReviews/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.rating >= 1 && resource.data.rating <= 5;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidPlatformReview(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidPlatformReview(incoming())
+        && incoming().userId == existing().userId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'userName', 'updatedAt']);
+
+      allow delete: if isVerified()
+        && isValidId(userId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
   }
 }

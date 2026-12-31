@@ -381,12 +381,171 @@ export function pickBestVoice(
   return voices[0].voice;
 }
 
+const SENTENCE_END_PUNCT_RE = /[.!?…:;。！？；,，、]$/;
+const HARD_SENTENCE_END_RE = /[.!?…:;。！？；]$/;
+const LOWERCASE_START_RE = /^[a-zà-öø-ÿ]/;
+const DIALOGUE_OR_BULLET_START_RE = /^(?:[—–-]\s*|[•◦▪·*]\s+|\d+[.)]\s+)/;
+const HEADING_LINE_RE =
+  /^(?:cap[ií]tulo|parte|se[cç][aã]o|pr[oó]logo|ep[ií]logo|introdu[cç][aã]o|conclus[aã]o|pref[aá]cio|ap[eê]ndice|posf[aá]cio|agradecimentos|dedicat[oó]ria|sum[aá]rio|chapter|part|prologue|epilogue|section|introduction|conclusion|preface|appendix|cap[ií]tulo|libro|secci[oó]n|chapitre|partie|annexe)\b/i;
+
+const DANGLING_CONNECTOR_WORDS = new Set([
+  // Portuguese
+  'a', 'o', 'as', 'os', 'um', 'uma', 'uns', 'umas',
+  'de', 'do', 'da', 'dos', 'das', 'dum', 'duma',
+  'em', 'no', 'na', 'nos', 'nas', 'num', 'numa',
+  'por', 'pelo', 'pela', 'pelos', 'pelas', 'para', 'pra', 'pro',
+  'com', 'sem', 'sob', 'sobre', 'entre', 'até', 'após', 'ante', 'contra', 'desde', 'durante',
+  'ao', 'aos', 'à', 'às',
+  'e', 'ou', 'mas', 'nem', 'que', 'se', 'como', 'quando', 'onde', 'porque', 'pois', 'enquanto', 'embora', 'caso',
+  'seu', 'sua', 'seus', 'suas', 'meu', 'minha', 'meus', 'minhas', 'teu', 'tua', 'teus', 'tuas', 'nosso', 'nossa', 'nossos', 'nossas',
+  'este', 'esta', 'estes', 'estas', 'esse', 'essa', 'esses', 'essas', 'aquele', 'aquela', 'aqueles', 'aquelas', 'todo', 'toda', 'todos', 'todas',
+  'mais', 'menos', 'muito', 'muita', 'muitos', 'muitas', 'não', 'ja', 'já', 'bem', 'mal', 'só',
+  // English
+  'the', 'an', 'of', 'to', 'and', 'in', 'for', 'on', 'with', 'at', 'by', 'from', 'or', 'but', 'that', 'which', 'who', 'as', 'into', 'onto', 'upon', 'my', 'your', 'his', 'her', 'its', 'our', 'their',
+  // Spanish / French
+  'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas', 'del', 'al', 'en', 'con', 'sin', 'y', 'o', 'pero', 'su', 'sus',
+  'le', 'les', 'du', 'des', 'dans', 'avec', 'sans', 'pour', 'par', 'et', 'ou', 'mais', 'son', 'sa', 'ses', 'leur', 'leurs',
+]);
+
+function isLikelyStandaloneHeading(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.length > 90) return false;
+  if (HEADING_LINE_RE.test(trimmed)) return true;
+  const letters = trimmed.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, '');
+  if (letters.length >= 4 && letters === letters.toUpperCase() && trimmed.split(/\s+/).length <= 12) {
+    return true;
+  }
+  return false;
+}
+
+function endsWithDanglingConnector(line: string): boolean {
+  const lastWordMatch = line.trim().match(/([A-Za-zÀ-ÖØ-öø-ÿ]+)$/);
+  if (!lastWordMatch) return false;
+  return DANGLING_CONNECTOR_WORDS.has(lastWordMatch[1].toLowerCase());
+}
+
+function cleanSpeechLine(raw: string): string {
+  return raw
+    .replace(/^#{1,6}\s*/g, '')
+    .replace(/^>\s*/g, '')
+    .replace(/^[\-*•◦▪·]+\s+/g, '')
+    .replace(/[*_`~]/g, '')
+    .replace(/^\s*[-_=*~•·—–]{3,}\s*$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function shouldJoinWithoutPeriod(prevLine: string, nextLine: string, acrossParagraphBreak: boolean): boolean {
+  if (!prevLine || !nextLine) return true;
+  if (SENTENCE_END_PUNCT_RE.test(prevLine)) return true;
+  if (DIALOGUE_OR_BULLET_START_RE.test(nextLine)) return false;
+  if (isLikelyStandaloneHeading(prevLine)) return false;
+
+  // Mid-sentence wrap: next line starts lowercase or previous line ends with a connector/article/possessive
+  if (LOWERCASE_START_RE.test(nextLine) || endsWithDanglingConnector(prevLine)) {
+    return true;
+  }
+
+  // Inside the same paragraph (single '\n'), assume PDF/editor soft line wrap unless it looks like a heading
+  if (!acrossParagraphBreak) {
+    return true;
+  }
+
+  // Across a blank line, only pause if it looks like a real paragraph/title break
+  return false;
+}
+
+function splitLongClauseSmart(text: string, maxLen: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length <= 1) {
+    const slices: string[] = [];
+    for (let i = 0; i < text.length; i += maxLen) {
+      slices.push(text.slice(i, i + maxLen));
+    }
+    return slices;
+  }
+
+  const out: string[] = [];
+  let idx = 0;
+  while (idx < words.length) {
+    let end = idx;
+    let len = 0;
+    while (end < words.length) {
+      const nextLen = len === 0 ? words[end].length : len + 1 + words[end].length;
+      if (nextLen > maxLen && end > idx) break;
+      len = nextLen;
+      end += 1;
+    }
+
+    // Avoid ending a forced chunk right on a preposition/article/possessive ("de", "pela", "suas")
+    if (end < words.length) {
+      let back = end;
+      let steps = 0;
+      while (back > idx + 3 && steps < 5) {
+        const prevWord = words[back - 1].replace(/[.,;:!?'"”’)\]]+$/g, '').toLowerCase();
+        if (!DANGLING_CONNECTOR_WORDS.has(prevWord)) break;
+        back -= 1;
+        steps += 1;
+      }
+      if (back > idx + 1) end = back;
+    }
+
+    out.push(words.slice(idx, end).join(' '));
+    idx = end;
+  }
+  return out;
+}
+
 /**
- * Splits long book text into short natural spoken chunks (<= ~220 chars)
- * supporting Latin punctuation as well as CJK (。！？；).
+ * Picks an optimal speech chunk length per language:
+ * - Russian stays at 260 chars for maximum Edge TTS stability
+ * - CJK (ja/ko) stays at 300 chars because each character carries more speech duration
+ * - Cross-language translation stays at 320 chars so free translators never truncate
+ * - Same-language Latin narration uses 480 chars to minimize chunk transitions & keep natural cadence
  */
-export function splitTextIntoSpeechChunks(rawText: string, maxLen = 220): string[] {
+export function getSpeechChunkMaxLen(targetLang: SupportedVoiceLang, bookLang?: string): number {
+  if (targetLang === 'ru-RU') return 260;
+  if (targetLang === 'ja-JP' || targetLang === 'ko-KR') return 300;
+  const targetPrefix = targetLang.split('-')[0].toLowerCase();
+  const bookRaw = (bookLang || '').trim().toLowerCase();
+  if (bookRaw) {
+    const bookPrefix = bookRaw.includes('portug')
+      ? 'pt'
+      : bookRaw.includes('ingl') || bookRaw.includes('english')
+        ? 'en'
+        : bookRaw.includes('franc')
+          ? 'fr'
+          : bookRaw.includes('espan') || bookRaw.includes('spanish')
+            ? 'es'
+            : bookRaw.includes('japon') || bookRaw.includes('japan')
+              ? 'ja'
+              : bookRaw.includes('corean') || bookRaw.includes('korean')
+                ? 'ko'
+                : bookRaw.includes('russ')
+                  ? 'ru'
+                  : bookRaw.split('-')[0];
+    if (bookPrefix && bookPrefix !== targetPrefix) {
+      return 320;
+    }
+  }
+  return 600;
+}
+
+function joinSpeechLines(prev: string, next: string, addPeriod: boolean): string {
+  if (addPeriod) return `${prev}. ${next}`;
+  if (/[A-Za-zÀ-ÖØ-öø-ÿ]-$/.test(prev) && LOWERCASE_START_RE.test(next)) {
+    return `${prev}${next}`;
+  }
+  return `${prev} ${next}`;
+}
+
+/**
+ * Splits long book text into natural spoken chunks preserving true sentence/paragraph
+ * pauses while collapsing mid-sentence PDF/manuscript line wraps cleanly.
+ */
+export function splitTextIntoSpeechChunks(rawText: string, maxLen = 600): string[] {
   const decoded = (rawText || '')
+    .replace(/\u00AD/g, '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|h[1-6]|li|blockquote|tr)>/gi, '\n\n')
     .replace(/<[^>]+>/g, '')
@@ -398,28 +557,34 @@ export function splitTextIntoSpeechChunks(rawText: string, maxLen = 220): string
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/\r\n?/g, '\n');
 
-  const lines = decoded
-    .split('\n')
-    .map((line) =>
-      line
-        .replace(/^#{1,6}\s*/g, '')
-        .replace(/^>\s*/g, '')
-        .replace(/^[\-*•◦▪·]+\s+/g, '')
-        .replace(/[*_`~]/g, '')
-        .replace(/^\s*[-_=*~•·—–]{3,}\s*$/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-    )
+  const rawParagraphs = decoded
+    .split(/\n{2,}/)
+    .map((block) => {
+      const lines = block
+        .split('\n')
+        .map((line) => cleanSpeechLine(line))
+        .filter(Boolean);
+      if (lines.length === 0) return '';
+      let merged = lines[0];
+      for (let i = 1; i < lines.length; i += 1) {
+        const next = lines[i];
+        merged = joinSpeechLines(merged, next, !shouldJoinWithoutPeriod(merged, next, false));
+      }
+      return merged.trim();
+    })
     .filter(Boolean);
 
-  // Join lines cleanly without creating double punctuation like ".." or ":."
-  const joined = lines
-    .map((line, i) => {
-      if (i === lines.length - 1) return line;
-      if (/[.!?…:;。！？；]$/.test(line)) return line;
-      return `${line}.`;
-    })
-    .join(' ');
+  if (rawParagraphs.length === 0) return [];
+
+  let joined = rawParagraphs[0];
+  for (let i = 1; i < rawParagraphs.length; i += 1) {
+    const next = rawParagraphs[i];
+    if (shouldJoinWithoutPeriod(joined, next, true) || HARD_SENTENCE_END_RE.test(joined)) {
+      joined = joinSpeechLines(joined, next, false);
+    } else {
+      joined = joinSpeechLines(joined, next, true);
+    }
+  }
 
   const cleaned = joined
     .replace(/\.{2,}/g, (m) => (m.length >= 3 ? '…' : '.'))
@@ -444,7 +609,7 @@ export function splitTextIntoSpeechChunks(rawText: string, maxLen = 220): string
         chunks.push(buffer.trim());
         buffer = '';
       }
-      const clauses = s.match(/[^,，、]+[,，、]?\s*/g) || [s];
+      const clauses = s.match(/[^,，、:—–]+[,，、:—–]?\s*/g) || [s];
       let sub = '';
       for (const rawClause of clauses) {
         const c = rawClause.trim();
@@ -454,25 +619,11 @@ export function splitTextIntoSpeechChunks(rawText: string, maxLen = 220): string
         } else {
           if (sub) chunks.push(sub);
           if (c.length > maxLen) {
-            const words = c.split(/\s+/);
-            if (words.length <= 1) {
-              // Handle CJK long unbroken sentences by character slice
-              for (let i = 0; i < c.length; i += maxLen) {
-                chunks.push(c.slice(i, i + maxLen));
-              }
-              sub = '';
-            } else {
-              let wbuf = '';
-              for (const w of words) {
-                if ((wbuf + ' ' + w).trim().length <= maxLen) {
-                  wbuf = (wbuf + ' ' + w).trim();
-                } else {
-                  if (wbuf) chunks.push(wbuf);
-                  wbuf = w;
-                }
-              }
-              sub = wbuf;
+            const pieces = splitLongClauseSmart(c, maxLen);
+            for (let p = 0; p < pieces.length - 1; p += 1) {
+              chunks.push(pieces[p]);
             }
+            sub = pieces[pieces.length - 1] || '';
           } else {
             sub = c;
           }

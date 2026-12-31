@@ -417,6 +417,28 @@ export interface ReadingLog {
   createdAt?: unknown;
 }
 
+export interface BookReview {
+  id: string;
+  userId: string;
+  userName: string;
+  bookId: string;
+  bookTitle: string;
+  rating: number;
+  comment: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PlatformReview {
+  id: string;
+  userId: string;
+  userName: string;
+  rating: number;
+  comment: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface Order {
   id: string;
   buyerId: string;
@@ -593,6 +615,8 @@ export const FIELD_LIMITS = {
   buyerContact: 160,
   shippingAddress: 400,
   orderNotes: 500,
+  reviewUserName: 80,
+  reviewComment: 1000,
 } as const;
 
 export const BOOK_CATEGORIES = [

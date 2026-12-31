@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import {
   Book,
+  BookReview,
   CartItem,
   Chapter,
   DEFAULT_PLATFORM_FINANCE,
@@ -11,6 +12,7 @@ import {
   OrderFormat,
   OrderStatus,
   PlatformFinanceConfig,
+  PlatformReview,
   ReadingLog,
   StorePrivate,
   StorePublic,
@@ -29,15 +31,19 @@ import {
 } from './lib/filesApi';
 import {
   createBook,
+  deleteBookReview,
   deleteBookWithChapters,
+  deletePlatformReview,
   fetchAllBooksAdmin,
   fetchAuthorReadingLogs,
+  fetchBookReviews,
   fetchBuyerEntitlements,
   fetchBuyerOrders,
   fetchChaptersForBuyer,
   fetchChaptersForOwner,
   fetchMyBooks,
   fetchPlatformFinanceConfig,
+  fetchPlatformReviews,
   fetchPublishedBooks,
   fetchSampleChapters,
   fetchSellerOrders,
@@ -47,8 +53,10 @@ import {
   markOrderPaidAndGrantAccess,
   recordReadingLog,
   removeChapter,
+  saveBookReview,
   saveBookUpdate,
   saveChapter,
+  savePlatformReview,
   saveStorePrivate,
   saveStorePublic,
   setBookStatus,
@@ -206,6 +214,9 @@ function AppContent() {
   const [coverSyncMessage, setCoverSyncMessage] = useState<string>('');
   const [loadingPublic, setLoadingPublic] = useState(true);
   const [loadingMine, setLoadingMine] = useState(false);
+  const [bookReviews, setBookReviews] = useState<BookReview[]>([]);
+  const [platformReviews, setPlatformReviews] = useState<PlatformReview[]>([]);
+  const [loadingReviews, setLoadingReviews] = useState(true);
 
   const [activeBook, setActiveBook] = useState<Book | null>(null);
   const [activeChapters, setActiveChapters] = useState<Chapter[]>([]);
@@ -271,22 +282,96 @@ function AppContent() {
     return unsub;
   }, []);
 
-  // Load public catalog
+  // Load public catalog and reader reviews
   const refreshPublished = async () => {
     setLoadingPublic(true);
+    setLoadingReviews(true);
     try {
-      const list = await fetchPublishedBooks();
-      setPublishedBooks(list);
-    } catch {
-      notify('Não foi possível carregar os livros publicados agora.');
+      const [list, bReviews, pReviews] = await Promise.allSettled([
+        fetchPublishedBooks(),
+        fetchBookReviews(200),
+        fetchPlatformReviews(120),
+      ]);
+      if (list.status === 'fulfilled') {
+        setPublishedBooks(list.value);
+      } else {
+        notify('Não foi possível carregar os livros publicados agora.');
+      }
+      if (bReviews.status === 'fulfilled') setBookReviews(bReviews.value);
+      if (pReviews.status === 'fulfilled') setPlatformReviews(pReviews.value);
     } finally {
       setLoadingPublic(false);
+      setLoadingReviews(false);
     }
   };
 
   useEffect(() => {
     void refreshPublished();
   }, []);
+
+  const currentUserDisplayName = useMemo(() => {
+    if (!user) return 'Leitor';
+    if (user.displayName?.trim()) return user.displayName.trim();
+    if (user.email) return user.email.split('@')[0];
+    return 'Leitor';
+  }, [user]);
+
+  const handleSaveBookReview = async (input: {
+    bookId: string;
+    bookTitle: string;
+    rating: number;
+    comment: string;
+  }) => {
+    if (!user) {
+      await handleSignIn();
+      return;
+    }
+    const saved = await saveBookReview({
+      userId: user.uid,
+      userName: currentUserDisplayName,
+      bookId: input.bookId,
+      bookTitle: input.bookTitle,
+      rating: input.rating,
+      comment: input.comment,
+    });
+    setBookReviews((prev) => {
+      const without = prev.filter((r) => r.id !== saved.id);
+      return [saved, ...without];
+    });
+    notify('Avaliação do livro salva com sucesso!');
+  };
+
+  const handleDeleteBookReview = async (reviewId: string) => {
+    if (!user) return;
+    await deleteBookReview(reviewId);
+    setBookReviews((prev) => prev.filter((r) => r.id !== reviewId));
+    notify('Avaliação removida.');
+  };
+
+  const handleSavePlatformReview = async (input: { rating: number; comment: string }) => {
+    if (!user) {
+      await handleSignIn();
+      return;
+    }
+    const saved = await savePlatformReview({
+      userId: user.uid,
+      userName: currentUserDisplayName,
+      rating: input.rating,
+      comment: input.comment,
+    });
+    setPlatformReviews((prev) => {
+      const without = prev.filter((r) => r.id !== saved.id);
+      return [saved, ...without];
+    });
+    notify('Obrigado por avaliar a plataforma!');
+  };
+
+  const handleDeletePlatformReview = async (targetUserId: string) => {
+    if (!user) return;
+    await deletePlatformReview(targetUserId);
+    setPlatformReviews((prev) => prev.filter((r) => r.userId !== targetUserId));
+    notify('Avaliação removida.');
+  };
 
   const isCreator = Boolean(user && isOwnerEmail(user.email));
 
@@ -1489,6 +1574,14 @@ function AppContent() {
             isLoadingBooks={loadingPublic}
             isSignedIn={Boolean(user)}
             isCreator={isCreator}
+            bookReviews={bookReviews}
+            platformReviews={platformReviews}
+            isLoadingReviews={loadingReviews}
+            currentUserId={user?.uid || null}
+            currentUserName={currentUserDisplayName}
+            onRequestSignIn={handleSignIn}
+            onSavePlatformReview={handleSavePlatformReview}
+            onDeletePlatformReview={handleDeletePlatformReview}
             onNavigate={go}
             onReadBook={(b) => void handleOpenReader(b)}
             onOpenSupport={() => setSupportOpen(true)}
@@ -1508,6 +1601,15 @@ function AppContent() {
             subscriptionStatus={subscriptionStatus}
             subscriptionCheckoutUrl={subscriptionCheckoutUrl}
             subscriptionBusy={subscriptionBusy}
+            bookReviews={bookReviews}
+            platformReviews={platformReviews}
+            isLoadingReviews={loadingReviews}
+            currentUserId={user?.uid || null}
+            currentUserName={currentUserDisplayName}
+            onSaveBookReview={handleSaveBookReview}
+            onDeleteBookReview={handleDeleteBookReview}
+            onSavePlatformReview={handleSavePlatformReview}
+            onDeletePlatformReview={handleDeletePlatformReview}
             onRequestSignIn={handleSignIn}
             onStartSubscription={handleStartSubscription}
             onManageSubscription={handleManageSubscription}

@@ -1,18 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Download, Headphones, Lock, ShoppingBag, X } from 'lucide-react';
+import { BookOpen, Download, Headphones, Lock, ShoppingBag, Star, X } from 'lucide-react';
 import {
   Book,
+  BookReview,
   Entitlement,
   FORMAT_LABEL,
   ORDER_STATUS_LABEL,
   Order,
   OrderFormat,
+  PlatformReview,
   TRIM_SIZE_META,
   estimatePages,
   formatCurrencyBRL,
 } from '../types/publishing';
 import { BookCoverPreview } from './BookCoverPreview';
 import { HERO_IMAGE_SRC } from '../lib/assets';
+import {
+  BookReviewsPanel,
+  PlatformReviewsSection,
+  StarRatingBadge,
+  computeReviewStats,
+} from './ReviewsSection';
 
 type FilterMode = 'todos' | 'ebook' | 'audiobook' | 'fisico';
 type StoreTab = 'vitrine' | 'biblioteca';
@@ -37,6 +45,15 @@ interface StorefrontViewProps {
   subscriptionStatus?: SubscriptionStatusSnapshot | null;
   subscriptionCheckoutUrl?: string;
   subscriptionBusy?: boolean;
+  bookReviews?: BookReview[];
+  platformReviews?: PlatformReview[];
+  isLoadingReviews?: boolean;
+  currentUserId?: string | null;
+  currentUserName?: string;
+  onSaveBookReview?: (input: { bookId: string; bookTitle: string; rating: number; comment: string }) => Promise<void>;
+  onDeleteBookReview?: (reviewId: string) => Promise<void>;
+  onSavePlatformReview?: (input: { rating: number; comment: string }) => Promise<void>;
+  onDeletePlatformReview?: (userId: string) => Promise<void>;
   onRequestSignIn: () => Promise<void>;
   onStartSubscription?: () => Promise<void>;
   onManageSubscription?: () => Promise<void>;
@@ -61,6 +78,15 @@ export function StorefrontView({
   subscriptionStatus = null,
   subscriptionCheckoutUrl = '',
   subscriptionBusy = false,
+  bookReviews = [],
+  platformReviews = [],
+  isLoadingReviews = false,
+  currentUserId = null,
+  currentUserName = 'Leitor',
+  onSaveBookReview,
+  onDeleteBookReview,
+  onSavePlatformReview,
+  onDeletePlatformReview,
   onRequestSignIn,
   onStartSubscription,
   onManageSubscription,
@@ -97,12 +123,17 @@ export function StorefrontView({
     });
   }, [books, filter]);
 
-  const openDetail = (book: Book) => {
+  const openDetail = (book: Book, scrollToReviews = false) => {
     setSelectedBook(book);
     setPdpCoverSide('digital');
     if (book.formats.ebook) setSelectedFormat('ebook');
     else if (book.formats.audiobook) setSelectedFormat('audiobook');
     else setSelectedFormat('fisico');
+    if (scrollToReviews) {
+      window.setTimeout(() => {
+        document.getElementById('avaliacoes-livro')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    }
   };
 
   const getPriceForFormat = (book: Book, fmt: OrderFormat): number => {
@@ -455,6 +486,14 @@ export function StorefrontView({
                               Baixar
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => openDetail(matched, true)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-paper border border-hairline text-ink rounded-md hover:bg-subtle cursor-pointer"
+                          >
+                            <Star className="w-3.5 h-3.5 text-amber-500" />
+                            Avaliar
+                          </button>
                         </div>
                       </article>
                     );
@@ -577,6 +616,18 @@ export function StorefrontView({
                         {book.title}
                       </h3>
                       <p className="text-sm text-ink-muted">{book.authorName}</p>
+                      <div className="pt-0.5">
+                        {(() => {
+                          const stats = computeReviewStats(bookReviews.filter((r) => r.bookId === book.id));
+                          return (
+                            <StarRatingBadge
+                              average={stats.average}
+                              count={stats.count}
+                              emptyLabel="Sem avaliações"
+                            />
+                          );
+                        })()}
+                      </div>
                     </div>
                     <p className="font-mono text-base font-semibold tabular-nums text-ink pt-2 border-t border-hairline">
                       {hasAnyDigitalAccess
@@ -655,6 +706,20 @@ export function StorefrontView({
           </div>
         )}
       </section>
+
+      {/* Platform Reader Ratings */}
+      {onSavePlatformReview && onDeletePlatformReview && (
+        <PlatformReviewsSection
+          reviews={platformReviews}
+          isLoading={isLoadingReviews}
+          currentUserId={currentUserId}
+          currentUserName={currentUserName}
+          isAdmin={isCreator}
+          onRequestSignIn={onRequestSignIn}
+          onSaveReview={onSavePlatformReview}
+          onDeleteReview={onDeletePlatformReview}
+        />
+      )}
 
       {/* Product Detail Modal (PDP) */}
       {selectedBook && (() => {
@@ -737,6 +802,20 @@ export function StorefrontView({
                     <p className="text-sm font-medium text-ink/80 mt-2">
                       {selectedBook.authorName}
                     </p>
+                    <div className="mt-1.5">
+                      {(() => {
+                        const stats = computeReviewStats(
+                          bookReviews.filter((r) => r.bookId === selectedBook.id)
+                        );
+                        return (
+                          <StarRatingBadge
+                            average={stats.average}
+                            count={stats.count}
+                            emptyLabel="Ainda sem avaliações"
+                          />
+                        );
+                      })()}
+                    </div>
                   </div>
                   <button
                     type="button"
@@ -890,6 +969,20 @@ export function StorefrontView({
                   </button>
                 </div>
               </div>
+
+              {onSaveBookReview && onDeleteBookReview && (
+                <BookReviewsPanel
+                  bookId={selectedBook.id}
+                  bookTitle={selectedBook.title}
+                  reviews={bookReviews.filter((r) => r.bookId === selectedBook.id)}
+                  currentUserId={currentUserId}
+                  currentUserName={currentUserName}
+                  isAdmin={isCreator}
+                  onRequestSignIn={onRequestSignIn}
+                  onSaveReview={onSaveBookReview}
+                  onDeleteReview={onDeleteBookReview}
+                />
+              )}
             </div>
           </div>
         </div>

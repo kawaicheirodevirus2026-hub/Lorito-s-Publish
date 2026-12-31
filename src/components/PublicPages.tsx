@@ -16,6 +16,8 @@ import {
 import {
   BOOK_CATEGORIES,
   Book,
+  BookReview,
+  PlatformReview,
   formatCurrencyBRL,
 } from '../types/publishing';
 import {
@@ -27,12 +29,25 @@ import {
 } from '../lib/assets';
 import { AppRouteId } from '../lib/router';
 import { BookCoverPreview } from './BookCoverPreview';
+import {
+  PlatformReviewsSection,
+  StarRatingBadge,
+  computeReviewStats,
+} from './ReviewsSection';
 
 interface HomeViewProps {
   publishedBooks: Book[];
   isLoadingBooks: boolean;
   isSignedIn: boolean;
   isCreator: boolean;
+  bookReviews: BookReview[];
+  platformReviews: PlatformReview[];
+  isLoadingReviews: boolean;
+  currentUserId: string | null;
+  currentUserName: string;
+  onRequestSignIn: () => Promise<void>;
+  onSavePlatformReview: (input: { rating: number; comment: string }) => Promise<void>;
+  onDeletePlatformReview: (userId: string) => Promise<void>;
   onNavigate: (route: AppRouteId) => void;
   onReadBook: (book: Book) => void;
   onOpenSupport: () => void;
@@ -66,6 +81,14 @@ export function HomeView({
   isLoadingBooks,
   isSignedIn,
   isCreator,
+  bookReviews,
+  platformReviews,
+  isLoadingReviews,
+  currentUserId,
+  currentUserName,
+  onRequestSignIn,
+  onSavePlatformReview,
+  onDeletePlatformReview,
   onNavigate,
   onReadBook,
   onOpenSupport,
@@ -286,6 +309,10 @@ export function HomeView({
                       {book.title}
                     </h3>
                     <p className="text-sm text-ink-muted">{book.authorName}</p>
+                    {(() => {
+                      const stats = computeReviewStats(bookReviews.filter((r) => r.bookId === book.id));
+                      return <StarRatingBadge average={stats.average} count={stats.count} />;
+                    })()}
                   </div>
                 </div>
 
@@ -448,6 +475,17 @@ export function HomeView({
           </button>
         </div>
       </section>
+
+      <PlatformReviewsSection
+        reviews={platformReviews}
+        isLoading={isLoadingReviews}
+        currentUserId={currentUserId}
+        currentUserName={currentUserName}
+        isAdmin={isCreator}
+        onRequestSignIn={onRequestSignIn}
+        onSaveReview={onSavePlatformReview}
+        onDeleteReview={onDeletePlatformReview}
+      />
     </div>
   );
 }
