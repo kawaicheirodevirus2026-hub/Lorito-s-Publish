@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import {
   Book,
@@ -21,7 +21,12 @@ import {
 } from './types/publishing';
 import { auth, signInWithGoogle, signOutUser } from './lib/firebase';
 import { clearLocalDocumentBlobsForBook } from './lib/documentDb';
-import { deleteBookFileFromCloudinary } from './lib/filesApi';
+import { getLocalCoverImage } from './lib/coverDb';
+import {
+  deleteBookFileFromCloudinary,
+  fetchFilesStorageStatus,
+  uploadBookFileToCloudinary,
+} from './lib/filesApi';
 import {
   createBook,
   deleteBookWithChapters,
@@ -196,6 +201,7 @@ function AppContent() {
 
   const [publishedBooks, setPublishedBooks] = useState<Book[]>([]);
   const [myBooks, setMyBooks] = useState<Book[]>([]);
+  const coverAutoSyncDoneRef = useRef<Set<string>>(new Set());
   const [loadingPublic, setLoadingPublic] = useState(true);
   const [loadingMine, setLoadingMine] = useState(false);
 
@@ -407,6 +413,105 @@ function AppContent() {
       if (pub) {
         setStoreConfigCache((prev) => ({ ...prev, [uid]: pub }));
       }
+
+      // Migrate any covers still stored only in this browser's IndexedDB to Cloudinary + Firestore
+      void (async () => {
+        try {
+          const storage = await fetchFilesStorageStatus();
+          if (!storage.cloudinaryConfigured) return;
+          const isOwner = isOwnerEmail(email);
+          let syncedCount = 0;
+          let failedCount = 0;
+          let lastError = '';
+
+          for (const book of books) {
+            if (!isOwner && book.ownerId !== uid) continue;
+            const slots: Array<{
+              slot: 'front' | 'back' | 'digital';
+              key: 'imageUrl' | 'backImageUrl' | 'digitalImageUrl';
+            }> = [
+              { slot: 'front', key: 'imageUrl' },
+              { slot: 'back', key: 'backImageUrl' },
+              { slot: 'digital', key: 'digitalImageUrl' },
+            ];
+            let nextBook: Book | null = null;
+
+            for (const { slot, key } of slots) {
+              if ((book.cover[key] || '').trim()) continue;
+              const syncId = `${book.id}__${slot}`;
+              if (coverAutoSyncDoneRef.current.has(syncId)) continue;
+              coverAutoSyncDoneRef.current.add(syncId);
+
+              const rec = await getLocalCoverImage(book.id, slot).catch(() => null);
+              if (!rec?.blob) continue;
+
+              const rawMime = (rec.mimeType || rec.blob.type || 'image/png').toLowerCase().split(';')[0];
+              const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+              if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp') {
+                failedCount += 1;
+                lastError = `Formato não suportado (${mime}). Use PNG, JPG ou WEBP.`;
+                continue;
+              }
+
+              try {
+                const uploaded = await uploadBookFileToCloudinary({
+                  bookId: book.id,
+                  bookOwnerId: book.ownerId,
+                  docId: `cover_${slot}`,
+                  fileName: rec.fileName || `${slot}.png`,
+                  mimeType: mime,
+                  kind: 'cover',
+                  blob: rec.blob,
+                });
+                if (!uploaded.uploaded?.secureUrl) {
+                  failedCount += 1;
+                  lastError = 'Upload não retornou URL pública.';
+                  continue;
+                }
+
+                const base: Book = nextBook ?? book;
+                nextBook = {
+                  ...base,
+                  cover: {
+                    ...base.cover,
+                    [key]: uploaded.uploaded.secureUrl,
+                  },
+                };
+                syncedCount += 1;
+              } catch (err) {
+                failedCount += 1;
+                lastError = err instanceof Error ? err.message : 'Falha no envio para o Cloudinary.';
+              }
+            }
+
+            if (nextBook) {
+              const saved = nextBook;
+              try {
+                await saveBookUpdate(saved);
+                setMyBooks((prev) => prev.map((b) => (b.id === saved.id ? saved : b)));
+                if (saved.status === 'publicado') {
+                  setPublishedBooks((prev) => prev.map((b) => (b.id === saved.id ? saved : b)));
+                }
+                setActiveBook((prev) => (prev && prev.id === saved.id ? saved : prev));
+              } catch (err) {
+                failedCount += 1;
+                lastError = err instanceof Error ? err.message : 'Erro ao salvar URL da capa no banco.';
+              }
+            }
+          }
+
+          if (syncedCount > 0) {
+            notify(
+              `${syncedCount} capa${syncedCount > 1 ? 's' : ''} sincronizada${syncedCount > 1 ? 's' : ''} com a nuvem — agora aparecem em todos os dispositivos.`
+            );
+          } else if (failedCount > 0) {
+            notify(`Falha ao sincronizar ${failedCount} capa(s): ${lastError}`);
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Erro desconhecido.';
+          notify(`Erro ao verificar capas na nuvem: ${msg}`);
+        }
+      })();
     } catch {
       notify('Não foi possível carregar todos os seus dados do Firebase.');
     } finally {
