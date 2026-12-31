@@ -69,6 +69,7 @@ import {
   getLocalCoverImage,
   saveLocalCoverImage,
 } from '../lib/coverDb';
+import { uploadBookFileToCloudinary } from '../lib/filesApi';
 import {
   FREE_NEURAL_VOICES,
   FREE_VOICE_BANKS,
@@ -162,9 +163,12 @@ export function StudioView({
   const [coverPreviewTab, setCoverPreviewTab] = useState<'front' | 'back' | 'digital'>('front');
   const [coverRefreshKey, setCoverRefreshKey] = useState(0);
   const [localCoverFiles, setLocalCoverFiles] = useState<Partial<Record<'front' | 'back' | 'digital', string>>>({});
+  const [uploadingCoverSlot, setUploadingCoverSlot] = useState<'front' | 'back' | 'digital' | null>(null);
   const [detectedCoverDims, setDetectedCoverDims] = useState<{ width: number; height: number } | null>(null);
   const [pendingDeleteChapter, setPendingDeleteChapter] = useState<Chapter | null>(null);
   const [pendingImport, setPendingImport] = useState<PendingImportHandle | null>(null);
+  const bookRef = useRef<Book>(book);
+  bookRef.current = book;
   const [rankedVoices, setRankedVoices] = useState<RankedVoice[]>([]);
   const [voiceBankLang, setVoiceBankLang] = useState<SupportedVoiceLang>(() =>
     normalizeSupportedLang(book.language)
@@ -358,6 +362,67 @@ export function StudioView({
       wordCount: totalWords,
       chapterCount: sortedChapters.length,
     });
+  };
+
+  const syncCoverToCloud = async (
+    slot: 'front' | 'back' | 'digital',
+    blob: Blob,
+    fileName: string,
+    label: string,
+    extraCoverPatch?: Partial<Book['cover']>
+  ) => {
+    const rawMime = (blob.type || 'image/png').toLowerCase().split(';')[0];
+    const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+    const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    const urlKey: 'imageUrl' | 'backImageUrl' | 'digitalImageUrl' =
+      slot === 'back' ? 'backImageUrl' : slot === 'digital' ? 'digitalImageUrl' : 'imageUrl';
+
+    if (!allowedMimes.has(normalizedMime)) {
+      onNotify(
+        `${label} salva neste navegador. Para publicar na nuvem, use PNG, JPG ou WEBP (ou cole uma URL HTTPS).`
+      );
+      return;
+    }
+
+    setUploadingCoverSlot(slot);
+    try {
+      const res = await uploadBookFileToCloudinary({
+        bookId: bookRef.current.id,
+        bookOwnerId: bookRef.current.ownerId,
+        docId: `cover_${slot}`,
+        fileName,
+        mimeType: normalizedMime,
+        kind: 'cover',
+        blob,
+      });
+      if (res.unconfigured || !res.uploaded?.secureUrl) {
+        onNotify(
+          `${label} salva apenas neste navegador. Configure o Cloudinary no servidor ou cole uma URL HTTPS para exibir em outros dispositivos.`
+        );
+        return;
+      }
+      const latest = bookRef.current;
+      const nextBook: Book = {
+        ...latest,
+        cover: {
+          ...latest.cover,
+          ...(extraCoverPatch || {}),
+          [urlKey]: res.uploaded.secureUrl,
+        },
+        wordCount: totalWords,
+        chapterCount: sortedChapters.length,
+      };
+      onChangeBook(nextBook);
+      if (onPersistBookOnly) {
+        await onPersistBookOnly(nextBook);
+      }
+      onNotify(`${label} enviada para a nuvem e publicada no catálogo.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Falha ao enviar imagem para a nuvem.';
+      onNotify(`${label} salva localmente, mas o envio para a nuvem falhou: ${msg}`);
+    } finally {
+      setUploadingCoverSlot((prev) => (prev === slot ? null : prev));
+    }
   };
 
   const handleCreateChapter = async () => {
@@ -2529,8 +2594,7 @@ export function StudioView({
                                           : undefined;
                                         const shouldUpdateRatio =
                                           cfg.slot === 'front' || cfg.slot === 'digital' || !book.cover.naturalRatio;
-                                        updateBookField('cover', {
-                                          ...book.cover,
+                                        const coverPatch: Partial<Book['cover']> = {
                                           customArtworkMode: true,
                                           aspectRatioMode: 'auto',
                                           imageFit: 'contain',
@@ -2544,19 +2608,50 @@ export function StudioView({
                                                 naturalHeight: dims.height,
                                               }
                                             : {}),
+                                        };
+                                        updateBookField('cover', {
+                                          ...book.cover,
+                                          ...coverPatch,
                                         });
                                         setCoverPreviewTab(cfg.slot);
                                         setCoverRefreshKey((k) => k + 1);
-                                        onNotify(
-                                          dims
-                                            ? `${cfg.label} atualizada (${dims.width}×${dims.height} px — proporção capturada automaticamente).`
-                                            : `${cfg.label} atualizada (modo arte pronta ativado).`
+                                        void syncCoverToCloud(
+                                          cfg.slot,
+                                          file,
+                                          file.name,
+                                          cfg.label,
+                                          coverPatch
                                         );
                                       })
                                       .catch(() => onNotify('Não foi possível salvar a imagem localmente.'));
                                   }}
                                 />
                               </label>
+                              {localCoverFiles[cfg.slot] && !cfg.urlValue.trim() && (
+                                <button
+                                  type="button"
+                                  disabled={uploadingCoverSlot === cfg.slot}
+                                  onClick={() => {
+                                    void getLocalCoverImage(book.id, cfg.slot as CoverSlot)
+                                      .then((rec) => {
+                                        if (!rec?.blob) {
+                                          onNotify('Arquivo local não encontrado. Selecione a imagem novamente.');
+                                          return;
+                                        }
+                                        return syncCoverToCloud(
+                                          cfg.slot,
+                                          rec.blob,
+                                          rec.fileName || `${cfg.slot}.png`,
+                                          cfg.label
+                                        );
+                                      })
+                                      .catch(() => onNotify('Não foi possível ler a imagem local.'));
+                                  }}
+                                  className="px-2.5 py-1.5 text-xs font-medium text-white bg-accent rounded-lg hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                                >
+                                  {uploadingCoverSlot === cfg.slot ? 'Enviando...' : 'Enviar para a nuvem'}
+                                </button>
+                              )}
                               {localCoverFiles[cfg.slot] && (
                                 <button
                                   type="button"
@@ -2580,9 +2675,14 @@ export function StudioView({
                               )}
                             </div>
                           </div>
-                          {localCoverFiles[cfg.slot] && (
+                          {localCoverFiles[cfg.slot] && !cfg.urlValue.trim() && (
+                            <p className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                              Salva apenas neste navegador ({localCoverFiles[cfg.slot]}). Clique em &ldquo;Enviar para a nuvem&rdquo; ou cole uma URL HTTPS para a capa aparecer em outros dispositivos e no seu domínio.
+                            </p>
+                          )}
+                          {localCoverFiles[cfg.slot] && cfg.urlValue.trim() && (
                             <p className="text-[11px] font-mono text-accent">
-                              Arquivo enviado: {localCoverFiles[cfg.slot]}
+                              Arquivo sincronizado: {localCoverFiles[cfg.slot]}
                             </p>
                           )}
                           <input
