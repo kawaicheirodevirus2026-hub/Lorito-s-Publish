@@ -2821,7 +2821,7 @@ async function startServer() {
     const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
     const stripeConfigured = Boolean(stripeKey);
     const webhookConfigured = Boolean((process.env.STRIPE_WEBHOOK_SECRET || '').trim());
-    const stripeLiveMode = stripeKey.startsWith('sk_live_');
+    const stripeLiveMode = stripeKey.startsWith('sk_live_') || stripeKey.startsWith('rk_live_');
     res.setHeader('Cache-Control', 'no-store');
     return res.json({
       stripeConfigured,
@@ -3248,7 +3248,7 @@ async function startServer() {
       }
       return res.json({
         configured: true,
-        liveMode: stripeKey.startsWith('sk_live_'),
+        liveMode: stripeKey.startsWith('sk_live_') || stripeKey.startsWith('rk_live_'),
         activeSubscribers,
         mrrBrl: Math.round(mrrCents) / 100,
         paidOrdersRevenueBrl: Math.round(paidOrdersCents) / 100,
