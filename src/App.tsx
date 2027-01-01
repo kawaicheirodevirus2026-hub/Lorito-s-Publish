@@ -44,6 +44,7 @@ import {
   deleteBookWithChapters,
   deletePlatformReview,
   fetchAllBooksAdmin,
+  fetchAllClubSubscriptionsAdmin,
   fetchAuthorReadingLogs,
   fetchBookReviews,
   fetchBuyerEntitlements,
@@ -248,6 +249,10 @@ function AppContent() {
   const [subscriptionCheckoutUrl, setSubscriptionCheckoutUrl] = useState('');
   const [subscriptionBusy, setSubscriptionBusy] = useState(false);
   const [stripeSummary, setStripeSummary] = useState<StripeSummarySnapshot | null>(null);
+  const [activeClubSummary, setActiveClubSummary] = useState<{ count: number; revenueBrl: number }>({
+    count: 0,
+    revenueBrl: 0,
+  });
   const [readingLogs, setReadingLogs] = useState<ReadingLog[]>([]);
   const [storeConfigCache, setStoreConfigCache] = useState<Record<string, StorePublic | null>>({});
 
@@ -558,12 +563,24 @@ function AppContent() {
           });
         }
         if (!cancelled && isOwnerEmail(user.email)) {
-          const sumResp = await fetch('/api/payments/stripe/summary', {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (!cancelled && sumResp.ok) {
+          const [sumResp, allClubSubs] = await Promise.all([
+            fetch('/api/payments/stripe/summary', {
+              headers: { Authorization: `Bearer ${token}` },
+            }).catch(() => null),
+            fetchAllClubSubscriptionsAdmin().catch(() => []),
+          ]);
+          if (!cancelled && sumResp && sumResp.ok) {
             const sumData = (await sumResp.json().catch(() => null)) as StripeSummarySnapshot | null;
             if (sumData) setStripeSummary(sumData);
+          }
+          if (!cancelled) {
+            const activeList = allClubSubs.filter(
+              (s) => s.status === 'ativo' && Number(s.expiresAtMs) > Date.now()
+            );
+            setActiveClubSummary({
+              count: activeList.length,
+              revenueBrl: activeList.reduce((acc, s) => acc + (Number(s.amountBrl) || 0), 0),
+            });
           }
         }
       } catch {
@@ -1820,6 +1837,8 @@ function AppContent() {
             readingLogs={readingLogs}
             storePrivate={storePrivate}
             stripeSummary={stripeSummary}
+            activeClubSubsCount={activeClubSummary.count}
+            activeClubRevenueBrl={activeClubSummary.revenueBrl}
             onNavigate={go}
             onCreateNewBook={() => void handleCreateNewBook()}
             onEditBook={(b) => void handleEditBook(b)}

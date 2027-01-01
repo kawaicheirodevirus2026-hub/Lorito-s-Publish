@@ -42,6 +42,8 @@ interface AuthorDashboardViewProps {
   readingLogs: ReadingLog[];
   storePrivate: StorePrivate | null;
   stripeSummary?: StripeSummarySnapshot | null;
+  activeClubSubsCount?: number;
+  activeClubRevenueBrl?: number;
   onNavigate: (route: AppRouteId) => void;
   onCreateNewBook: () => void;
   onEditBook: (book: Book) => void;
@@ -57,6 +59,8 @@ export function AuthorDashboardView({
   readingLogs,
   storePrivate,
   stripeSummary,
+  activeClubSubsCount = 0,
+  activeClubRevenueBrl = 0,
   onNavigate,
   onCreateNewBook,
   onEditBook,
@@ -242,10 +246,10 @@ export function AuthorDashboardView({
                   Receita real confirmada
                 </p>
                 <p className="font-mono text-3xl font-semibold tabular-nums text-accent">
-                  {formatCurrencyBRL(stats.grossRevenue)}
+                  {formatCurrencyBRL(stats.grossRevenue + activeClubRevenueBrl)}
                 </p>
                 <p className="text-xs text-ink-muted">
-                  Pedidos pagos (Nubank / Wise): {formatCurrencyBRL(stats.grossRevenue)} · Leituras/áudio são apenas métrica interna
+                  Livros pagos: {formatCurrencyBRL(stats.grossRevenue)} · Assinaturas ativas ({activeClubSubsCount}): {formatCurrencyBRL(activeClubRevenueBrl)} · Leituras/áudio são apenas métrica interna
                 </p>
               </div>
               <button

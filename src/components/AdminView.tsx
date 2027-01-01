@@ -321,7 +321,12 @@ export function AdminView({
     const paidOrders = orders.filter((o) => o.status === 'pago' || o.status === 'enviado');
     const canceledOrders = orders.filter((o) => o.status === 'cancelado');
 
-    const grossRevenue = paidOrders.reduce((s, o) => s + (o.totalAmount || 0), 0);
+    const activeClubSubs = clubSubs.filter(
+      (s) => s.status === 'ativo' && Number(s.expiresAtMs) > Date.now()
+    );
+    const activeClubRevenue = activeClubSubs.reduce((s, sub) => s + (Number(sub.amountBrl) || 0), 0);
+    const ordersRevenue = paidOrders.reduce((s, o) => s + (o.totalAmount || 0), 0);
+    const grossRevenue = ordersRevenue + activeClubRevenue;
     const pendingAmount = pendingOrders.reduce((s, o) => s + (o.totalAmount || 0), 0);
     const commissionAmount = (grossRevenue * (finance.commissionPercent || 0)) / 100;
     const completedPayouts = payouts
@@ -349,7 +354,7 @@ export function AdminView({
       totalAudioMin,
       openTickets: tickets.filter((t) => t.status === 'aberto' || t.status === 'em_analise').length,
     };
-  }, [orders, books, payouts, readingLogs, tickets, finance.commissionPercent]);
+  }, [orders, clubSubs, books, payouts, readingLogs, tickets, finance.commissionPercent]);
 
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
