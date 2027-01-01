@@ -9,6 +9,7 @@ import {
   Minus,
   Plus,
   ShoppingBag,
+  Star,
   X,
 } from 'lucide-react';
 import {
@@ -65,6 +66,7 @@ interface DigitalReaderModalProps {
   canDownloadEbook?: boolean;
   canListenFullAudio?: boolean;
   onDownloadEbook?: () => void;
+  onOpenReviews?: () => void;
   downloadBusy?: boolean;
 }
 
@@ -115,6 +117,7 @@ export function DigitalReaderModal({
   canDownloadEbook,
   canListenFullAudio,
   onDownloadEbook,
+  onOpenReviews,
   downloadBusy = false,
 }: DigitalReaderModalProps) {
   const ordered = useMemo(
@@ -478,6 +481,19 @@ export function DigitalReaderModal({
                         <ShoppingBag className="w-4 h-4" />
                         Comprar para ler e baixar ({formatCurrencyBRL(book.pricing.ebook)})
                       </button>
+                      {onOpenReviews && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            flushReadingLog();
+                            onOpenReviews();
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-5 py-3 text-sm font-medium border ${st.border} rounded-lg hover:opacity-85 cursor-pointer whitespace-nowrap`}
+                        >
+                          <Star className="w-4 h-4 text-amber-500" />
+                          Gostou? Avaliar plataforma
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Star, Trash2 } from 'lucide-react';
+import { Check, Share2, Star, Trash2 } from 'lucide-react';
 import { BookReview, FIELD_LIMITS, PlatformReview } from '../types/publishing';
 
 function formatReviewDate(raw: unknown): string {
@@ -447,6 +447,21 @@ export function PlatformReviewsSection({
   const [comment, setComment] = useState<string>(myReview?.comment || '');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const shareUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/#avaliar-plataforma`
+      : 'https://loritosdigital.online/#avaliar-plataforma';
+  const whatsappShareHref = `https://wa.me/?text=${encodeURIComponent(
+    `O que achou da Lorito's Publish? Deixe sua avaliação real em: ${shareUrl}`
+  )}`;
+
+  const handleCopyInviteLink = () => {
+    void navigator.clipboard?.writeText(shareUrl).catch(() => {});
+    setCopiedLink(true);
+    window.setTimeout(() => setCopiedLink(false), 2500);
+  };
 
   useEffect(() => {
     setRating(myReview?.rating || 0);
@@ -503,11 +518,29 @@ export function PlatformReviewsSection({
             O que dizem os leitores
           </h2>
         </div>
-        <StarRatingBadge
-          average={stats.average}
-          count={stats.count}
-          emptyLabel="Seja o primeiro a avaliar a plataforma"
-        />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <StarRatingBadge
+            average={stats.average}
+            count={stats.count}
+            emptyLabel="Seja o primeiro a avaliar a plataforma"
+          />
+          <button
+            type="button"
+            onClick={handleCopyInviteLink}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-surface border border-hairline text-ink rounded-lg hover:border-accent/60 cursor-pointer whitespace-nowrap"
+          >
+            {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Share2 className="w-3.5 h-3.5 text-accent" />}
+            {copiedLink ? 'Link copiado!' : 'Copiar link para avaliar'}
+          </button>
+          <a
+            href={whatsappShareHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-accent-soft text-accent rounded-lg hover:opacity-90 whitespace-nowrap"
+          >
+            Convidar no WhatsApp
+          </a>
+        </div>
       </div>
 
       <div className="grid lg:grid-cols-[0.95fr_1.05fr] gap-8 items-start">
@@ -604,12 +637,12 @@ export function PlatformReviewsSection({
               ))}
             </div>
           ) : sorted.length === 0 ? (
-            <div className="bg-surface border border-hairline rounded-2xl p-10 text-center space-y-2">
+            <div className="bg-surface border border-hairline rounded-2xl p-10 text-center space-y-2.5">
               <p className="font-serif text-xl font-semibold text-ink">
-                Nenhuma avaliação ainda
+                Seja um dos primeiros leitores a avaliar
               </p>
-              <p className="text-sm text-ink-muted max-w-sm mx-auto">
-                As notas e comentários reais dos leitores sobre a plataforma aparecerão aqui assim que forem publicados.
+              <p className="text-sm text-ink-muted max-w-sm mx-auto leading-relaxed">
+                Cada estrela e comentário aqui vem de leitores reais com conta Google. Use o botão acima para convidar seus leitores pelo WhatsApp ou redes sociais.
               </p>
             </div>
           ) : (

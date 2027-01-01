@@ -9,6 +9,7 @@ import {
   RotateCw,
   SkipBack,
   SkipForward,
+  Star,
   Volume2,
   X,
 } from 'lucide-react';
@@ -44,6 +45,7 @@ interface AudiobookPlayerModalProps {
   isPreviewOnly?: boolean;
   canDownload?: boolean;
   onBuyFullBook?: () => void;
+  onOpenReviews?: () => void;
   canListenFullAudio?: boolean;
   canDownloadAudio?: boolean;
   getIdToken?: () => Promise<string | null>;
@@ -62,6 +64,7 @@ export function AudiobookPlayerModal({
   onClose,
   onSwitchToReader,
   onBuyFullBook,
+  onOpenReviews,
   onLogAudioMinutes,
   isPreviewOnly = false,
   canDownload = false,
@@ -268,9 +271,6 @@ export function AudiobookPlayerModal({
 
   const resolveActiveNeuralVoiceId = (voiceChoice: string, lang: SupportedVoiceLang): string | null => {
     if (voiceChoice.startsWith('sys:')) return null;
-    if (lockedVoiceIdRef.current && FREE_NEURAL_VOICES.some((v) => v.id === lockedVoiceIdRef.current)) {
-      return lockedVoiceIdRef.current;
-    }
     if (voiceChoice.startsWith('neural:')) {
       const id = voiceChoice.slice('neural:'.length);
       if (FREE_NEURAL_VOICES.some((v) => v.id === id)) return id;
@@ -476,17 +476,15 @@ export function AudiobookPlayerModal({
       utter.rate = speedRef.current;
       utter.volume = volumeRef.current;
 
-      if (!usedFallback) {
-        const rawHint = selectedVoiceUriRef.current.startsWith('sys:')
-          ? selectedVoiceUriRef.current.slice('sys:'.length)
-          : '';
-        const chosen = pickBestVoice(
-          availableVoicesRef.current,
-          rawHint,
-          selectedLangRef.current
-        );
-        if (chosen) utter.voice = chosen;
-      }
+      const rawHint = selectedVoiceUriRef.current.startsWith('sys:')
+        ? selectedVoiceUriRef.current.slice('sys:'.length)
+        : '';
+      const chosen = pickBestVoice(
+        availableVoicesRef.current,
+        rawHint,
+        selectedLangRef.current
+      );
+      if (chosen) utter.voice = chosen;
 
       utter.onend = () => {
         if (playingSessionRef.current !== sessionId) return;
@@ -496,16 +494,13 @@ export function AudiobookPlayerModal({
       utter.onerror = (ev) => {
         if (playingSessionRef.current !== sessionId) return;
         if (ev.error === 'canceled' || ev.error === 'interrupted') return;
-        // Retry once without forcing a voice before skipping to the next chunk
+        // Strict voice guarantee: retry ONCE with the exact same voice, never swap voices
         if (!usedFallback) {
           speakOne(idx, true);
-        } else if (idx + 1 < chunks.length) {
-          setSpeechError('Um trecho falhou na voz atual; continuando automaticamente.');
-          speakOne(idx + 1, true);
         } else {
           clearKeepAlive();
           setIsPlaying(false);
-          setSpeechError('Não foi possível reproduzir com esta voz. Selecione outra voz acima.');
+          setSpeechError('Não foi possível reproduzir este trecho com a voz escolhida. Toque em Play para tentar novamente.');
         }
       };
 
@@ -573,7 +568,7 @@ export function AudiobookPlayerModal({
 
       setChunkIndex(idx);
       const targetLang = selectedLangRef.current;
-      const activeVoiceId = lockedVoiceIdRef.current || voiceId;
+      const activeVoiceId = voiceId;
       const cacheKey = `${ch.id}|${targetLang}|${activeVoiceId}|${chunks[idx]}`;
       if (!neuralBlobCacheRef.current.has(cacheKey)) {
         setIsNeuralLoading(true);
@@ -589,14 +584,9 @@ export function AudiobookPlayerModal({
         );
         if (playingSessionRef.current !== sessionId || controller.signal.aborted) return;
 
-        // Lock the actual voice used so every subsequent chunk and chapter keeps ONE consistent voice
-        const chosenRequested = selectedVoiceUriRef.current.startsWith('neural:')
-          ? selectedVoiceUriRef.current.slice('neural:'.length)
-          : getDefaultNeuralVoice(targetLang).id;
-        if (entry.usedVoiceId !== activeVoiceId) {
-          lockedVoiceIdRef.current = entry.usedVoiceId;
-        }
-        setActiveNeuralVoiceUsed(entry.usedVoiceId !== chosenRequested ? entry.usedVoiceId : '');
+        // Strict voice guarantee: keep exact chosen voice active across all chunks/chapters
+        lockedVoiceIdRef.current = activeVoiceId;
+        setActiveNeuralVoiceUsed('');
         setIsTranslatedNarration(entry.translated);
 
         // Reuse prebuffered standby Audio element when ready for near-zero transition gap
@@ -623,8 +613,8 @@ export function AudiobookPlayerModal({
         activePlayer.onerror = () => {
           if (playingSessionRef.current !== sessionId) return;
           setIsNeuralLoading(false);
-          setSpeechError('Erro ao decodificar este trecho neural; usando voz do navegador.');
-          speakChunkSequence(chunks, idx, true);
+          setIsPlaying(false);
+          setSpeechError('Erro ao reproduzir este trecho com a voz escolhida. Toque em Play para tentar novamente.');
         };
 
         await activePlayer.play();
@@ -633,7 +623,7 @@ export function AudiobookPlayerModal({
         }
 
         // Prefetch 2 chunks ahead and prebuffer the immediate next clip into standby Audio
-        const nextVoice = lockedVoiceIdRef.current || activeVoiceId;
+        const nextVoice = activeVoiceId;
         if (idx + 1 < chunks.length) {
           void fetchNeuralChunkUrl(
             ch.id,
@@ -697,9 +687,12 @@ export function AudiobookPlayerModal({
           return;
         }
 
+        // Strict voice guarantee: NEVER switch to a browser/robotic voice on failure.
+        setIsPlaying(false);
         const detail = err?.message ? ` (${err.message})` : '';
-        setSpeechError(`Voz neural temporariamente indisponível${detail}; usando voz do navegador.`);
-        speakChunkSequence(chunks, idx, true);
+        setSpeechError(
+          `Não foi possível carregar este trecho com a voz escolhida${detail}. Toque em Play para tentar novamente.`
+        );
       }
     };
 
@@ -1305,20 +1298,36 @@ export function AudiobookPlayerModal({
                 {audioAccessError ||
                   'Este capítulo em áudio faz parte da edição completa. Adquira o livro para ouvir todos os capítulos.'}
               </p>
-              {onBuyFullBook && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopAllPlayback();
-                    flushAudioLog();
-                    onBuyFullBook();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover cursor-pointer"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  Ouvir todo o livro
-                </button>
-              )}
+              <div className="flex flex-wrap justify-center gap-2.5">
+                {onBuyFullBook && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopAllPlayback();
+                      flushAudioLog();
+                      onBuyFullBook();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    Ouvir todo o livro
+                  </button>
+                )}
+                {onOpenReviews && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopAllPlayback();
+                      flushAudioLog();
+                      onOpenReviews();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-surface border border-hairline text-ink rounded-lg hover:border-accent/60 cursor-pointer"
+                  >
+                    <Star className="w-3.5 h-3.5 text-amber-500" />
+                    Gostou? Avaliar
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
           <div className="flex flex-wrap items-center justify-between gap-4">

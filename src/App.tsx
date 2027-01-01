@@ -327,6 +327,13 @@ function AppContent() {
         notify(getAuthErrorMessage(res.error), 9000);
       }
     });
+    if (window.location.hash === '#avaliar-plataforma') {
+      window.setTimeout(() => {
+        document
+          .getElementById('avaliar-plataforma')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 350);
+    }
   }, []);
 
   const currentUserDisplayName = useMemo(() => {
@@ -2035,6 +2042,17 @@ function AppContent() {
           canDownloadEbook={readerState.canDownloadEbook}
           canListenFullAudio={readerState.canListenFullAudio}
           onDownloadEbook={() => void handleDownloadPurchased(readerState.book)}
+          onOpenReviews={() => {
+            setReaderState(null);
+            if (route !== 'inicio' && route !== 'livros' && route !== 'biblioteca') {
+              go('inicio');
+            }
+            window.setTimeout(() => {
+              document
+                .getElementById('avaliar-plataforma')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 180);
+          }}
           downloadBusy={ebookDownloadBusy}
           onClose={() => setReaderState(null)}
           onBuyFullBook={() => {
@@ -2085,6 +2103,17 @@ function AppContent() {
                 : 'fisico';
             setAudioState(null);
             void handleAddToCart(b, preferredFormat);
+          }}
+          onOpenReviews={() => {
+            setAudioState(null);
+            if (route !== 'inicio' && route !== 'livros' && route !== 'biblioteca') {
+              go('inicio');
+            }
+            window.setTimeout(() => {
+              document
+                .getElementById('avaliar-plataforma')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 180);
           }}
           onClose={() => setAudioState(null)}
           onLogAudioMinutes={(minutesListened, isSample) => {

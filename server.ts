@@ -2349,52 +2349,48 @@ async function startServer() {
     targetLang?: string
   ): Promise<{ mp3: Buffer; usedVoiceId: string; usedFallback: boolean }> {
     const escapedText = escapeSsmlText(rawText);
-    const candidates = buildFreeNeuralCandidates(requestedVoiceId, targetLang);
+    // Strict voice guarantee: ONLY synthesize with the exact voice chosen by the user.
+    const cacheKey = `${requestedVoiceId}|${targetLang || 'default'}|${textHash}`;
+    const cached = getCachedFreeTts(cacheKey);
+    if (cached) {
+      return {
+        mp3: cached,
+        usedVoiceId: requestedVoiceId,
+        usedFallback: false,
+      };
+    }
+
     let lastError: unknown = null;
-
-    for (let cIdx = 0; cIdx < candidates.length; cIdx += 1) {
-      const candidateId = candidates[cIdx];
-      const cacheKey = `${candidateId}|${targetLang || 'default'}|${textHash}`;
-      const cached = getCachedFreeTts(cacheKey);
-      if (cached) {
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const mp3 = await synthesizeFreeNeuralOnce(requestedVoiceId, escapedText, targetLang);
+        setCachedFreeTts(cacheKey, mp3);
         return {
-          mp3: cached,
-          usedVoiceId: candidateId,
-          usedFallback: candidateId !== requestedVoiceId,
+          mp3,
+          usedVoiceId: requestedVoiceId,
+          usedFallback: false,
         };
-      }
-
-      const maxAttempts = cIdx === 0 ? 2 : 1;
-      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-        try {
-          const mp3 = await synthesizeFreeNeuralOnce(candidateId, escapedText, targetLang);
-          setCachedFreeTts(cacheKey, mp3);
-          return {
-            mp3,
-            usedVoiceId: candidateId,
-            usedFallback: candidateId !== requestedVoiceId,
-          };
-        } catch (err: any) {
-          lastError = err;
-          const msg = String(err?.message || err || '');
-          const isTransient =
-            /turn\.end|truncated|closed before|ECONNRESET|socket|tempo esgotado|timeout|incompleto/i.test(
-              msg
-            );
-          console.error(
-            `[free-tts] voice=${candidateId} lang=${targetLang || 'default'} attempt=${attempt}/${maxAttempts} err=${msg}`
+      } catch (err: any) {
+        lastError = err;
+        const msg = String(err?.message || err || '');
+        const isTransient =
+          /turn\.end|truncated|closed before|ECONNRESET|socket|tempo esgotado|timeout|incompleto/i.test(
+            msg
           );
-          if (!isTransient) break;
-          if (attempt < maxAttempts) {
-            await new Promise((r) => setTimeout(r, attempt * 140));
-          }
+        console.error(
+          `[free-tts] voice=${requestedVoiceId} lang=${targetLang || 'default'} attempt=${attempt}/${maxAttempts} err=${msg}`
+        );
+        if (!isTransient) break;
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, attempt === 1 ? 200 : 450));
         }
       }
     }
 
     throw lastError instanceof Error
       ? lastError
-      : new Error('Falha na síntese neural gratuita.');
+      : new Error('Falha na síntese neural com a voz selecionada.');
   }
 
   app.get('/api/tts/free/voices', (_req: Request, res: Response) => {
