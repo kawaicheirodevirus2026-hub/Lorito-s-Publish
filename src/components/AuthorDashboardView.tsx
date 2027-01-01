@@ -240,18 +240,12 @@ export function AuthorDashboardView({
               <div className="space-y-1">
                 <p className="text-xs font-medium text-ink-muted">
                   Receita real confirmada
-                  {stripeSummary?.configured && !stripeSummary.liveMode ? ' (Stripe em teste)' : ''}
                 </p>
                 <p className="font-mono text-3xl font-semibold tabular-nums text-accent">
-                  {formatCurrencyBRL(
-                    stats.grossRevenue +
-                      (stripeSummary?.liveMode ? stripeSummary.mrrBrl + stripeSummary.paidOrdersRevenueBrl : 0)
-                  )}
+                  {formatCurrencyBRL(stats.grossRevenue)}
                 </p>
                 <p className="text-xs text-ink-muted">
-                  {stripeSummary?.configured
-                    ? `${stripeSummary.activeSubscribers} assinatura(s) ativa(s) · MRR ${formatCurrencyBRL(stripeSummary.mrrBrl)} · Pix/pedidos pagos: ${formatCurrencyBRL(stats.grossRevenue)}`
-                    : `Pedidos pagos (Pix): ${formatCurrencyBRL(stats.grossRevenue)} · Leituras/áudio são apenas métrica interna`}
+                  Pedidos pagos (Nubank / Wise): {formatCurrencyBRL(stats.grossRevenue)} · Leituras/áudio são apenas métrica interna
                 </p>
               </div>
               <button

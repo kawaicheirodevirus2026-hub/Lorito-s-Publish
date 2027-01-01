@@ -1633,6 +1633,7 @@ function AppContent() {
             subscriptionStatus={subscriptionStatus}
             subscriptionCheckoutUrl={subscriptionCheckoutUrl}
             subscriptionBusy={subscriptionBusy}
+            platformFinance={platformFinance}
             bookReviews={bookReviews}
             platformReviews={platformReviews}
             isLoadingReviews={loadingReviews}
@@ -1645,6 +1646,7 @@ function AppContent() {
             onRequestSignIn={handleSignIn}
             onStartSubscription={handleStartSubscription}
             onManageSubscription={handleManageSubscription}
+            onOpenSupport={() => setSupportOpen(true)}
             onStartPublishing={() => {
               if (!user) {
                 go('login');

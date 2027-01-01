@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
-import { Check, Copy, CreditCard, ExternalLink, Minus, Plus, QrCode, Trash2, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Minus, Plus, QrCode, Trash2, X } from 'lucide-react';
 import {
   CartItem,
   DEFAULT_PLATFORM_FINANCE,
@@ -67,14 +67,11 @@ export function CartDrawer({
       checkoutUrl?: string;
       externalProvider?: ExternalProvider;
       externalInstructions?: string;
-      stripeCheckoutUrl?: string;
     }>
   >([]);
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
   const [openPixOrderIds, setOpenPixOrderIds] = useState<Record<string, boolean>>({});
   const [localQrUrl, setLocalQrUrl] = useState('');
-  const [stripeConfigured, setStripeConfigured] = useState(false);
-  const [stripeLoadingOrderId, setStripeLoadingOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -99,14 +96,6 @@ export function CartDrawer({
       .catch(() => {
         if (!cancelled) setLocalQrUrl('');
       });
-    void fetch('/api/payments/config')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!cancelled && data) {
-          setStripeConfigured(Boolean(data.stripeConfigured));
-        }
-      })
-      .catch(() => {});
     return () => {
       cancelled = true;
       if (objUrl) URL.revokeObjectURL(objUrl);
@@ -225,48 +214,6 @@ export function CartDrawer({
     }
   };
 
-  const handleStartStripeCheckout = async (ord: (typeof confirmedOrders)[number]) => {
-    if (!user) {
-      await onRequestSignIn();
-      return;
-    }
-    setStripeLoadingOrderId(ord.id);
-    try {
-      const token = await user.getIdToken();
-      const resp = await fetch('/api/payments/checkout', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          bookId: ord.bookId,
-          format: ord.format,
-          quantity: ord.quantity,
-          orderId: ord.id,
-        }),
-      });
-      const data = (await resp.json().catch(() => ({}))) as {
-        checkoutUrl?: string;
-        error?: string;
-      };
-      if (!resp.ok || !data.checkoutUrl) {
-        onNotify(data.error || 'Não foi possível iniciar o pagamento com cartão agora.');
-        return;
-      }
-      setConfirmedOrders((prev) =>
-        prev.map((item) =>
-          item.id === ord.id ? { ...item, stripeCheckoutUrl: data.checkoutUrl } : item
-        )
-      );
-      onNotify('Link seguro da Stripe pronto. Clique em "Abrir checkout Stripe" para concluir.');
-    } catch {
-      onNotify('Erro de conexão ao iniciar o pagamento com cartão.');
-    } finally {
-      setStripeLoadingOrderId(null);
-    }
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
@@ -332,34 +279,6 @@ export function CartDrawer({
                       </p>
                     </div>
 
-                    {stripeConfigured && (
-                      <div className="space-y-2">
-                        {ord.stripeCheckoutUrl ? (
-                          <a
-                            href={ord.stripeCheckoutUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full py-2.5 px-4 text-xs font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover inline-flex items-center justify-center gap-2"
-                          >
-                            <ExternalLink className="w-4 h-4" />
-                            Abrir checkout seguro Stripe
-                          </a>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={stripeLoadingOrderId === ord.id}
-                            onClick={() => void handleStartStripeCheckout(ord)}
-                            className="w-full py-2.5 px-4 text-xs font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover disabled:opacity-60 cursor-pointer inline-flex items-center justify-center gap-2"
-                          >
-                            <CreditCard className="w-4 h-4" />
-                            {stripeLoadingOrderId === ord.id
-                              ? 'Gerando link Stripe...'
-                              : 'PAGAR COM CARTÃO (STRIPE)'}
-                          </button>
-                        )}
-                      </div>
-                    )}
-
                     {ord.paymentMethod === 'link_externo' && ord.checkoutUrl && (
                       <div className="space-y-2">
                         <a
@@ -385,17 +304,17 @@ export function CartDrawer({
                         setOpenPixOrderIds((prev) => ({ ...prev, [ord.id]: !prev[ord.id] }))
                       }
                       className={`w-full py-2.5 px-4 text-xs font-semibold rounded-lg cursor-pointer inline-flex items-center justify-center gap-2 ${
-                        stripeConfigured || ord.paymentMethod === 'link_externo'
+                        ord.paymentMethod === 'link_externo'
                           ? 'border border-hairline bg-surface text-ink hover:bg-paper'
                           : 'bg-accent text-on-accent hover:bg-accent-hover'
                       }`}
                     >
                       <QrCode className="w-4 h-4" />
                       {ord.paymentMethod === 'link_externo'
-                        ? 'Ou pagar via Pix da plataforma'
+                        ? 'Ou pagar via Nubank / Wise'
                         : usingAuthorPix
                           ? 'PAGAR COM PIX DO VENDEDOR'
-                          : 'PAGAR COM PIX'}
+                          : 'PAGAR COM NUBANK OU WISE'}
                     </button>
 
                     {pixPanelOpen && (
@@ -452,19 +371,42 @@ export function CartDrawer({
                           </div>
                         )}
 
-                        <div className="p-3 rounded-lg bg-paper border border-hairline text-ink-muted leading-relaxed">
-                          <p className="font-medium text-ink">
-                            Favorecido: {activeReceiverName}
-                            {usingAuthorPix && ord.pixCity ? ` · ${ord.pixCity}` : ''}
-                          </p>
-                          <p className="mt-1">
+                        <div className="p-3 rounded-lg bg-paper border border-hairline text-ink-muted leading-relaxed space-y-2">
+                          <div>
+                            <p className="font-semibold text-ink">
+                              Nubank · {platformFinance.nubankInstitution || 'Nu Pagamentos S.A.'}
+                            </p>
+                            <p className="mt-0.5">
+                              Favorecido: <span className="text-ink font-medium">{activeReceiverName}</span>
+                              {usingAuthorPix && ord.pixCity ? ` · ${ord.pixCity}` : ''}
+                            </p>
+                            {!usingAuthorPix && (
+                              <p className="font-mono text-[11px] text-ink/90 mt-0.5">
+                                Banco {platformFinance.nubankBankCode} · Ag. {platformFinance.nubankAgency} · Conta {platformFinance.nubankAccount}
+                              </p>
+                            )}
+                          </div>
+
+                          {!usingAuthorPix && (platformFinance.wiseReceiverName || platformFinance.wiseNotes) && (
+                            <div className="pt-2 border-t border-hairline">
+                              <p className="font-semibold text-ink">Wise Brasil</p>
+                              <p className="mt-0.5">
+                                Favorecido: <span className="text-ink font-medium">{platformFinance.wiseReceiverName}</span>
+                              </p>
+                              {platformFinance.wiseNotes && (
+                                <p className="text-[11px] mt-0.5">{platformFinance.wiseNotes}</p>
+                              )}
+                            </div>
+                          )}
+
+                          <p className="pt-1">
                             {usingAuthorPix
                               ? ord.externalInstructions ||
                                 'Faça o Pix do valor exato do pedido usando a chave acima e envie o comprovante para confirmação.'
                               : platformFinance.pixInstructions}
                           </p>
-                          <p className="mt-1.5 text-[11px] font-medium text-ink">
-                            Importante: abrir o link ou visualizar o QR Code não confirma o pagamento automaticamente.
+                          <p className="text-[11px] font-medium text-ink">
+                            Importante: abrir o link ou visualizar os dados não confirma o pagamento automaticamente.
                           </p>
                         </div>
 
@@ -575,14 +517,10 @@ export function CartDrawer({
 
               <div className="p-4 rounded-xl bg-paper border border-hairline text-xs text-ink-muted leading-relaxed space-y-1.5">
                 <p className="font-semibold text-ink">
-                  {stripeConfigured
-                    ? 'Cartão (Stripe) e Pix disponíveis'
-                    : 'Pagamento via Pix Nubank disponível'}
+                  Pagamento oficial via Nubank ou Wise Brasil
                 </p>
                 <p>
-                  {stripeConfigured
-                    ? 'Ao confirmar o pedido, você poderá pagar com cartão pela Stripe (liberação automática após confirmação) ou via Pix.'
-                    : 'Ao confirmar o pedido, exibiremos o botão PAGAR COM PIX com o link oficial e orientações. O status permanece Aguardando confirmação até a validação do comprovante.'}
+                  Ao confirmar o pedido, exibiremos o link oficial Pix Nubank e os dados bancários da Nubank e da Wise Brasil. O status permanece Aguardando confirmação até a validação do comprovante.
                 </p>
               </div>
             </>

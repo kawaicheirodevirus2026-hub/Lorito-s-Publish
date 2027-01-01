@@ -45,30 +45,6 @@ export function PaymentsView({
     audioRatePerMinBrl: storePrivate.audioRatePerMinBrl ?? 0.03,
   });
   const [orderFilter, setOrderFilter] = useState<'todos' | OrderStatus>('todos');
-  const [gatewayStatus, setGatewayStatus] = useState<{
-    stripeConfigured: boolean;
-    mode: 'manual' | 'gateway';
-  } | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void fetch('/api/payments/config')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (active && data && typeof data.mode === 'string') {
-          setGatewayStatus({
-            stripeConfigured: Boolean(data.stripeConfigured),
-            mode: data.mode === 'gateway' ? 'gateway' : 'manual',
-          });
-        }
-      })
-      .catch(() => {
-        // ignore status fetch error
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     setPub(storePublic);
@@ -156,13 +132,9 @@ export function PaymentsView({
           <p className="text-sm text-ink-muted mt-1">
             Receba pela venda direta (com liberação após confirmação do pagamento) e acompanhe a receita estimada por páginas lidas e minutos ouvidos.
           </p>
-          {gatewayStatus && (
-            <p className="text-xs text-ink-muted mt-2">
-              {gatewayStatus.mode === 'gateway'
-                ? 'Checkout automático ativo.'
-                : 'Confirmação de pagamentos em modo manual: valide o comprovante e o valor pago antes de clicar em "Confirmar pago e liberar".'}
-            </p>
-          )}
+          <p className="text-xs text-ink-muted mt-2">
+            Pagamentos oficiais da plataforma: Nubank (Pix e transferência) e Wise Brasil. Valide o comprovante e o valor pago antes de clicar em &quot;Confirmar pago e liberar&quot;.
+          </p>
         </div>
 
         <button

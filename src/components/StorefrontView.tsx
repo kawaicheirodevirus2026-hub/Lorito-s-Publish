@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Download, Headphones, Lock, ShoppingBag, Star, X } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import {
   Book,
   BookReview,
+  DEFAULT_PLATFORM_FINANCE,
   Entitlement,
   FORMAT_LABEL,
   ORDER_STATUS_LABEL,
   Order,
   OrderFormat,
+  PlatformFinanceConfig,
   PlatformReview,
   TRIM_SIZE_META,
   estimatePages,
@@ -45,6 +48,7 @@ interface StorefrontViewProps {
   subscriptionStatus?: SubscriptionStatusSnapshot | null;
   subscriptionCheckoutUrl?: string;
   subscriptionBusy?: boolean;
+  platformFinance?: PlatformFinanceConfig;
   bookReviews?: BookReview[];
   platformReviews?: PlatformReview[];
   isLoadingReviews?: boolean;
@@ -57,6 +61,7 @@ interface StorefrontViewProps {
   onRequestSignIn: () => Promise<void>;
   onStartSubscription?: () => Promise<void>;
   onManageSubscription?: () => Promise<void>;
+  onOpenSupport?: () => void;
   onStartPublishing: () => void;
   onReadSample: (book: Book) => void;
   onListenSample: (book: Book) => void;
@@ -78,6 +83,7 @@ export function StorefrontView({
   subscriptionStatus = null,
   subscriptionCheckoutUrl = '',
   subscriptionBusy = false,
+  platformFinance = DEFAULT_PLATFORM_FINANCE,
   bookReviews = [],
   platformReviews = [],
   isLoadingReviews = false,
@@ -88,8 +94,7 @@ export function StorefrontView({
   onSavePlatformReview,
   onDeletePlatformReview,
   onRequestSignIn,
-  onStartSubscription,
-  onManageSubscription,
+  onOpenSupport,
   onStartPublishing,
   onReadSample,
   onListenSample,
@@ -97,6 +102,7 @@ export function StorefrontView({
   onAddToCart,
 }: StorefrontViewProps) {
   const [storeTab, setStoreTab] = useState<StoreTab>(initialTab);
+  const [clubPaymentOpen, setClubPaymentOpen] = useState(false);
   useEffect(() => {
     setStoreTab(initialTab);
   }, [initialTab]);
@@ -271,74 +277,105 @@ export function StorefrontView({
 
       {/* Monthly Reading & Audiobook Club */}
       <section className="max-w-7xl mx-auto px-5 sm:px-8">
-        <div className="bg-surface border border-hairline rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-wide text-accent">
-              Assinatura Mensal · Acesso Total
-            </p>
-            <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-              Leia e ouça todos os livros publicados por{' '}
-              <span className="font-mono text-accent">
-                {formatCurrencyBRL(subscriptionStatus?.planPriceBrl || 10.4)}/mês
-              </span>
-            </h2>
-            <p className="text-sm text-ink-muted leading-relaxed">
-              Liberação imediata de todos os eBooks e audiolivros do catálogo enquanto a assinatura estiver ativa. Cancele quando quiser pelo portal seguro da Stripe.
-            </p>
-            {subscriptionStatus?.active && (
-              <p className="text-xs font-medium text-emerald-700 pt-1">
-                Sua assinatura está ativa
-                {subscriptionStatus.currentPeriodEnd > 0
-                  ? ` até ${new Date(subscriptionStatus.currentPeriodEnd).toLocaleDateString('pt-BR')}.`
-                  : '.'}
+        <div className="bg-surface border border-hairline rounded-2xl p-6 sm:p-8 space-y-5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-wide text-accent">
+                Assinatura Mensal · Acesso Total
               </p>
-            )}
+              <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+                Leia e ouça todos os livros publicados por{' '}
+                <span className="font-mono text-accent">
+                  {formatCurrencyBRL(subscriptionStatus?.planPriceBrl || 10.4)}/mês
+                </span>
+              </h2>
+              <p className="text-sm text-ink-muted leading-relaxed">
+                Acesso completo a todos os eBooks e audiolivros do catálogo. Pagamento exclusivo via{' '}
+                <span className="text-ink font-medium">Nubank (Pix / transferência)</span> ou{' '}
+                <span className="text-ink font-medium">Wise Brasil</span>.
+              </p>
+              {subscriptionStatus?.active && (
+                <p className="text-xs font-medium text-emerald-700 pt-1">
+                  Sua assinatura está ativa
+                  {subscriptionStatus.currentPeriodEnd > 0
+                    ? ` até ${new Date(subscriptionStatus.currentPeriodEnd).toLocaleDateString('pt-BR')}.`
+                    : '.'}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              {subscriptionStatus?.active ? (
+                <span className="px-4 py-2.5 text-xs font-semibold text-emerald-700 bg-paper border border-emerald-200 rounded-lg">
+                  Acesso mensal ativo
+                </span>
+              ) : !isSignedIn ? (
+                <button
+                  type="button"
+                  onClick={() => void onRequestSignIn()}
+                  className="px-5 py-3 text-sm font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover cursor-pointer whitespace-nowrap"
+                >
+                  Entrar para assinar
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setClubPaymentOpen((prev) => !prev)}
+                  className="px-5 py-3 text-sm font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover cursor-pointer whitespace-nowrap"
+                >
+                  {clubPaymentOpen
+                    ? 'Fechar dados de pagamento'
+                    : `Assinar por ${formatCurrencyBRL(subscriptionStatus?.planPriceBrl || 10.4)}/mês`}
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            {subscriptionStatus?.active ? (
-              <button
-                type="button"
-                disabled={subscriptionBusy}
-                onClick={() => void onManageSubscription?.()}
-                className="px-5 py-3 text-sm font-semibold bg-paper border border-hairline text-ink rounded-lg hover:border-accent/50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-              >
-                {subscriptionBusy ? 'Abrindo...' : 'Gerenciar assinatura'}
-              </button>
-            ) : !isSignedIn ? (
-              <button
-                type="button"
-                onClick={() => void onRequestSignIn()}
-                className="px-5 py-3 text-sm font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover cursor-pointer whitespace-nowrap"
-              >
-                Entrar para assinar
-              </button>
-            ) : subscriptionCheckoutUrl ? (
-              <a
-                href={subscriptionCheckoutUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center px-5 py-3 text-sm font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover whitespace-nowrap"
-              >
-                Finalizar na Stripe →
-              </a>
-            ) : stripeConfigured ? (
-              <button
-                type="button"
-                disabled={subscriptionBusy}
-                onClick={() => void onStartSubscription?.()}
-                className="px-5 py-3 text-sm font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover disabled:opacity-60 cursor-pointer whitespace-nowrap"
-              >
-                {subscriptionBusy
-                  ? 'Preparando checkout...'
-                  : `Assinar por ${formatCurrencyBRL(subscriptionStatus?.planPriceBrl || 10.4)}/mês`}
-              </button>
-            ) : (
-              <span className="text-xs font-medium text-ink-muted bg-paper border border-hairline rounded-lg px-4 py-2.5">
-                Assinatura no cartão indisponível até ativar a Stripe no servidor
-              </span>
-            )}
-          </div>
+          {clubPaymentOpen && !subscriptionStatus?.active && (
+            <div className="pt-5 border-t border-hairline grid sm:grid-cols-2 gap-4 text-xs">
+              <div className="p-4 rounded-xl bg-paper border border-hairline space-y-2">
+                <p className="font-semibold text-ink text-sm">
+                  Nubank · {platformFinance.nubankInstitution || 'Nu Pagamentos S.A.'}
+                </p>
+                <p className="text-ink-muted">
+                  Favorecido: <span className="font-medium text-ink">{platformFinance.pixReceiverName}</span>
+                </p>
+                <p className="font-mono text-ink/90">
+                  Banco {platformFinance.nubankBankCode} · Ag. {platformFinance.nubankAgency} · Conta {platformFinance.nubankAccount}
+                </p>
+                {platformFinance.pixOfficialLink && (
+                  <a
+                    href={platformFinance.pixOfficialLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 mt-1 rounded-lg bg-accent text-on-accent font-semibold hover:bg-accent-hover"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Abrir link Pix Nubank
+                  </a>
+                )}
+              </div>
+
+              <div className="p-4 rounded-xl bg-paper border border-hairline space-y-2">
+                <p className="font-semibold text-ink text-sm">Wise Brasil</p>
+                <p className="text-ink-muted">
+                  Favorecido: <span className="font-medium text-ink">{platformFinance.wiseReceiverName}</span>
+                </p>
+                <p className="text-ink-muted leading-relaxed">{platformFinance.wiseNotes}</p>
+                <div className="pt-1 flex flex-wrap items-center gap-3">
+                  {onOpenSupport && (
+                    <button
+                      type="button"
+                      onClick={onOpenSupport}
+                      className="text-accent font-semibold underline cursor-pointer"
+                    >
+                      Enviar comprovante pelo suporte
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
