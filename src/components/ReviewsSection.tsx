@@ -449,10 +449,7 @@ export function PlatformReviewsSection({
   const [feedback, setFeedback] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const shareUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/#avaliar-plataforma`
-      : 'https://loritosdigital.online/#avaliar-plataforma';
+  const shareUrl = 'https://loritosdigital.online/avaliar';
   const whatsappShareHref = `https://wa.me/?text=${encodeURIComponent(
     `O que achou da Lorito's Publish? Deixe sua avaliação real em: ${shareUrl}`
   )}`;

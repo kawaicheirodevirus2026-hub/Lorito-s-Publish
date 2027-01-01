@@ -332,7 +332,10 @@ function AppContent() {
         notify(getAuthErrorMessage(res.error), 9000);
       }
     });
-    if (window.location.hash === '#avaliar-plataforma') {
+    if (
+      window.location.pathname.replace(/\/+$/, '') === '/avaliar' ||
+      window.location.hash === '#avaliar-plataforma'
+    ) {
       window.setTimeout(() => {
         document
           .getElementById('avaliar-plataforma')
