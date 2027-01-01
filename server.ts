@@ -2817,6 +2817,69 @@ async function startServer() {
     });
   }
 
+  function isNoValidPaymentMethodError(message: string): boolean {
+    return /no valid payment method|activated payment methods|payment_method_types/i.test(message);
+  }
+
+  function formatStripeCheckoutError(rawMessage: string, fallback: string): string {
+    if (!rawMessage) return fallback;
+    if (
+      /no valid payment method|activated payment methods|payment_method_type.*invalid|not activated/i.test(
+        rawMessage
+      )
+    ) {
+      return 'Nenhuma forma de pagamento compatível com BRL (Real) está ativa na Stripe. No painel da Stripe (modo Live), ative "Cartões" em Configurações → Formas de pagamento (dashboard.stripe.com/settings/payment_methods).';
+    }
+    if (/cannot currently make live charges|activation|onboarding/i.test(rawMessage)) {
+      return 'A conta Stripe ainda não está liberada para cobranças reais (Live). Conclua a verificação pendente no painel da Stripe.';
+    }
+    return rawMessage;
+  }
+
+  async function createStripeCheckoutSession(
+    stripeKey: string,
+    params: URLSearchParams,
+    contextLabel: string
+  ): Promise<{ ok: boolean; id?: string; url?: string; error?: string }> {
+    const postSession = async (bodyParams: URLSearchParams) => {
+      const resp = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: bodyParams.toString(),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        id?: string;
+        url?: string;
+        error?: { message?: string; code?: string };
+      };
+      return { resp, data };
+    };
+
+    let { resp, data } = await postSession(params);
+    if (!resp.ok || !data.url) {
+      const firstErr = String(data.error?.message || '');
+      if (isNoValidPaymentMethodError(firstErr) && !params.has('payment_method_types[0]')) {
+        console.warn(
+          `[stripe-checkout:${contextLabel}] Dynamic payment methods unavailable, retrying with card:`,
+          firstErr
+        );
+        const retryParams = new URLSearchParams(params);
+        retryParams.set('payment_method_types[0]', 'card');
+        ({ resp, data } = await postSession(retryParams));
+      }
+    }
+
+    if (!resp.ok || !data.url) {
+      const errMsg = String(data.error?.message || '');
+      console.error(`[stripe-checkout:${contextLabel}] failed:`, resp.status, data.error?.code || '', errMsg);
+      return { ok: false, error: errMsg };
+    }
+    return { ok: true, id: data.id || '', url: data.url };
+  }
+
   app.get('/api/payments/config', (_req: Request, res: Response) => {
     const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
     const stripeConfigured = Boolean(stripeKey);
@@ -2926,28 +2989,19 @@ async function startServer() {
         stripeParams.set('cancel_url', `${appBaseUrl}/?checkout=cancelado`);
       }
 
-      const stripeResp = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${stripeKey}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: stripeParams.toString(),
-      });
-      const stripeData = (await stripeResp.json().catch(() => ({}))) as {
-        id?: string;
-        url?: string;
-        error?: { message?: string };
-      };
-      if (!stripeResp.ok || !stripeData.url) {
-        return res
-          .status(502)
-          .json({ error: stripeData.error?.message || 'Falha ao criar checkout online.' });
+      const stripeResult = await createStripeCheckoutSession(stripeKey, stripeParams, 'book');
+      if (!stripeResult.ok || !stripeResult.url) {
+        return res.status(502).json({
+          error: formatStripeCheckoutError(
+            stripeResult.error || '',
+            'Falha ao criar checkout online.'
+          ),
+        });
       }
       return res.json({
         provider: 'stripe',
-        sessionId: stripeData.id || '',
-        checkoutUrl: stripeData.url,
+        sessionId: stripeResult.id || '',
+        checkoutUrl: stripeResult.url,
         unitPrice,
         shippingFee,
         totalAmount: Math.round((unitPrice * quantity + shippingFee) * 100) / 100,
@@ -3117,27 +3171,18 @@ async function startServer() {
         params.set('cancel_url', `${appBaseUrl}/?checkout=cancelado`);
       }
 
-      const resp = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${stripeKey}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: params.toString(),
-      });
-      const data = (await resp.json().catch(() => ({}))) as {
-        id?: string;
-        url?: string;
-        error?: { message?: string };
-      };
-      if (!resp.ok || !data.url) {
-        return res
-          .status(502)
-          .json({ error: data.error?.message || 'Não foi possível criar a assinatura na Stripe.' });
+      const stripeResult = await createStripeCheckoutSession(stripeKey, params, 'subscription');
+      if (!stripeResult.ok || !stripeResult.url) {
+        return res.status(502).json({
+          error: formatStripeCheckoutError(
+            stripeResult.error || '',
+            'Não foi possível criar a assinatura na Stripe.'
+          ),
+        });
       }
       return res.json({
-        sessionId: data.id || '',
-        checkoutUrl: data.url,
+        sessionId: stripeResult.id || '',
+        checkoutUrl: stripeResult.url,
         planPriceBrl: priceBrl,
       });
     } catch (err: any) {
