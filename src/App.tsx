@@ -21,7 +21,13 @@ import {
   createSafeId,
   isOwnerEmail,
 } from './types/publishing';
-import { auth, signInWithGoogle, signOutUser } from './lib/firebase';
+import {
+  auth,
+  completeRedirectSignIn,
+  getAuthErrorMessage,
+  signInWithGoogle,
+  signOutUser,
+} from './lib/firebase';
 import { clearLocalDocumentBlobsForBook } from './lib/documentDb';
 import { getLocalCoverImage } from './lib/coverDb';
 import {
@@ -307,6 +313,14 @@ function AppContent() {
 
   useEffect(() => {
     void refreshPublished();
+    void completeRedirectSignIn().then((res) => {
+      if (res.signedIn) {
+        notify('Sessão iniciada com sucesso.');
+      } else if (res.error) {
+        console.error('[auth-redirect]', res.error);
+        notify(getAuthErrorMessage(res.error), 9000);
+      }
+    });
   }, []);
 
   const currentUserDisplayName = useMemo(() => {
@@ -788,13 +802,17 @@ function AppContent() {
 
   const handleSignIn = async () => {
     try {
-      await signInWithGoogle();
+      const res = await signInWithGoogle();
+      if (res.redirected) {
+        return;
+      }
       notify('Sessão iniciada com sucesso.');
       if (route === 'login' || route === 'cadastro') {
         go('inicio');
       }
-    } catch {
-      notify('Login cancelado ou bloqueado pelo navegador.');
+    } catch (err) {
+      console.error('[auth-signin]', err);
+      notify(getAuthErrorMessage(err), 9000);
     }
   };
 
