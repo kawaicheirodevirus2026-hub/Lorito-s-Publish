@@ -1554,11 +1554,21 @@ async function startServer() {
       const isOwner = Boolean(
         auth && (auth.user.isOwner || book.ownerId === auth.user.uid)
       );
+      const clubSub = auth
+        ? await firestoreGetDoc(`clubSubscriptions/${auth.user.uid}`, auth.token).catch(() => null)
+        : null;
+      const hasClubAccess = Boolean(
+        clubSub && clubSub.status === 'ativo' && Number(clubSub.expiresAtMs) > Date.now()
+      );
       const stripeEnt = auth
         ? await getStripeBookEntitlement(auth.user.uid, bookId).catch(() => null)
         : null;
-      const hasEbook = Boolean(ent?.hasEbook === true || stripeEnt?.hasEbook === true);
-      const hasAudiobook = Boolean(ent?.hasAudiobook === true || stripeEnt?.hasAudiobook === true);
+      const hasEbook = Boolean(
+        ent?.hasEbook === true || stripeEnt?.hasEbook === true || hasClubAccess
+      );
+      const hasAudiobook = Boolean(
+        ent?.hasAudiobook === true || stripeEnt?.hasAudiobook === true || hasClubAccess
+      );
       const hasPrint = Boolean(ent?.hasPrint === true || stripeEnt?.hasPrint === true);
       return res.json({
         isOwner,
@@ -1609,12 +1619,19 @@ async function startServer() {
           `entitlements/${user.uid}_${bookId}`,
           token
         ).catch(() => null);
+        const clubSub = await firestoreGetDoc(`clubSubscriptions/${user.uid}`, token).catch(
+          () => null
+        );
+        const hasClubAccess = Boolean(
+          clubSub && clubSub.status === 'ativo' && Number(clubSub.expiresAtMs) > Date.now()
+        );
         const stripeEnt = await getStripeBookEntitlement(user.uid, bookId).catch(() => null);
         const canDownload =
           user.isOwner ||
           book.ownerId === user.uid ||
           ent?.hasEbook === true ||
-          stripeEnt?.hasEbook === true;
+          stripeEnt?.hasEbook === true ||
+          hasClubAccess;
         if (!canDownload) {
           return res
             .status(403)
@@ -1728,6 +1745,12 @@ async function startServer() {
           auth.token
         ).catch(() => null);
       }
+      const clubSub = auth
+        ? await firestoreGetDoc(`clubSubscriptions/${auth.user.uid}`, auth.token).catch(() => null)
+        : null;
+      const hasClubAccess = Boolean(
+        clubSub && clubSub.status === 'ativo' && Number(clubSub.expiresAtMs) > Date.now()
+      );
       const stripeEnt = auth
         ? await getStripeBookEntitlement(auth.user.uid, bookId).catch(() => null)
         : null;
@@ -1736,7 +1759,8 @@ async function startServer() {
           (auth.user.isOwner ||
             book.ownerId === auth.user.uid ||
             ent?.hasAudiobook === true ||
-            stripeEnt?.hasAudiobook === true)
+            stripeEnt?.hasAudiobook === true ||
+            hasClubAccess)
       );
       const isAllowedSample = Boolean(
         book.allowSampleRead === true && chapter.isSample === true
@@ -2467,6 +2491,12 @@ async function startServer() {
           auth.token
         ).catch(() => null);
       }
+      const clubSub = auth
+        ? await firestoreGetDoc(`clubSubscriptions/${auth.user.uid}`, auth.token).catch(() => null)
+        : null;
+      const hasClubAccess = Boolean(
+        clubSub && clubSub.status === 'ativo' && Number(clubSub.expiresAtMs) > Date.now()
+      );
       const stripeEnt = auth
         ? await getStripeBookEntitlement(auth.user.uid, bookId).catch(() => null)
         : null;
@@ -2475,7 +2505,8 @@ async function startServer() {
           (auth.user.isOwner ||
             book.ownerId === auth.user.uid ||
             ent?.hasAudiobook === true ||
-            stripeEnt?.hasAudiobook === true)
+            stripeEnt?.hasAudiobook === true ||
+            hasClubAccess)
       );
       const isAllowedSample = Boolean(
         book.allowSampleRead === true && chapter.isSample === true

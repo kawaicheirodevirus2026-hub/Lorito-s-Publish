@@ -21,6 +21,10 @@ import {
   BookReview,
   CategoryItem,
   Chapter,
+  CLUB_SUBSCRIPTION_PRICE_BRL,
+  ClubSubscriptionBank,
+  ClubSubscriptionRecord,
+  ClubSubscriptionStatus,
   Entitlement,
   FIELD_LIMITS,
   Order,
@@ -1378,4 +1382,105 @@ export async function deletePlatformReview(userId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// --- Manual Club Subscriptions (Nubank / Wise Brasil) ---
+export async function fetchMyClubSubscription(
+  userId: string
+): Promise<ClubSubscriptionRecord | null> {
+  const path = `clubSubscriptions/${userId}`;
+  try {
+    const snap = await getDoc(doc(db, 'clubSubscriptions', userId));
+    if (!snap.exists()) return null;
+    return { ...(snap.data() as Omit<ClubSubscriptionRecord, 'id'>), id: snap.id };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function requestClubSubscription(input: {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  bank: ClubSubscriptionBank;
+  note: string;
+}): Promise<ClubSubscriptionRecord> {
+  const path = `clubSubscriptions/${input.userId}`;
+  const ref = doc(db, 'clubSubscriptions', input.userId);
+  const safeName = clampString((input.userName || 'Leitor').trim() || 'Leitor', 120);
+  const safeEmail = clampString((input.userEmail || '').trim(), 160);
+  const safeNote = clampString((input.note || '').trim(), 300);
+  const safeBank: ClubSubscriptionBank = input.bank === 'wise' ? 'wise' : 'nubank';
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        userName: safeName,
+        userEmail: safeEmail,
+        bank: safeBank,
+        amountBrl: CLUB_SUBSCRIPTION_PRICE_BRL,
+        note: safeNote,
+        status: 'aguardando_pagamento',
+        expiresAtMs: 0,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        userId: input.userId,
+        userName: safeName,
+        userEmail: safeEmail,
+        bank: safeBank,
+        amountBrl: CLUB_SUBSCRIPTION_PRICE_BRL,
+        note: safeNote,
+        status: 'aguardando_pagamento',
+        expiresAtMs: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return {
+      id: input.userId,
+      userId: input.userId,
+      userName: safeName,
+      userEmail: safeEmail,
+      bank: safeBank,
+      amountBrl: CLUB_SUBSCRIPTION_PRICE_BRL,
+      note: safeNote,
+      status: 'aguardando_pagamento',
+      expiresAtMs: 0,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchAllClubSubscriptionsAdmin(): Promise<ClubSubscriptionRecord[]> {
+  const path = 'clubSubscriptions';
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(200)));
+    return snap.docs.map((d) => ({
+      ...(d.data() as Omit<ClubSubscriptionRecord, 'id'>),
+      id: d.id,
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateClubSubscriptionAdmin(
+  userId: string,
+  status: ClubSubscriptionStatus,
+  expiresAtMs: number
+): Promise<void> {
+  const path = `clubSubscriptions/${userId}`;
+  try {
+    await updateDoc(doc(db, 'clubSubscriptions', userId), {
+      status,
+      expiresAtMs: Math.max(0, Math.round(expiresAtMs)),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 

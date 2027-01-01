@@ -862,5 +862,60 @@ service cloud.firestore {
         && isValidId(userId)
         && (existing().userId == request.auth.uid || isAdmin());
     }
+
+    // --- Validation Blueprint: ClubSubscription (Nubank / Wise Brasil) ---
+    function isValidClubSubscription(data) {
+      return data.keys().hasAll(['userId', 'userName', 'userEmail', 'bank', 'amountBrl', 'note', 'status', 'expiresAtMs', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'userName', 'userEmail', 'bank', 'amountBrl', 'note', 'status', 'expiresAtMs', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && isValidString(data.userName, 1, 120)
+        && isValidString(data.userEmail, 3, 160)
+        && data.bank in ['nubank', 'wise']
+        && data.amountBrl is number && data.amountBrl >= 1 && data.amountBrl <= 500
+        && isValidString(data.note, 0, 300)
+        && data.status in ['aguardando_pagamento', 'ativo', 'suspenso']
+        && data.expiresAtMs is number && data.expiresAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /clubSubscriptions/{userId} (PII restricted to owner & admin) ---
+    match /clubSubscriptions/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (
+        request.auth.uid == userId || isAdmin()
+      );
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidClubSubscription(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'aguardando_pagamento'
+        && incoming().expiresAtMs == 0
+        && incoming().amountBrl == 10.4
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidClubSubscription(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isVerified()
+            && request.auth.uid == userId
+            && incoming().status == 'aguardando_pagamento'
+            && incoming().expiresAtMs == 0
+            && incoming().amountBrl == 10.4
+            && (existing().status != 'ativo' || existing().expiresAtMs <= request.time.toMillis())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'userEmail', 'bank', 'note', 'status', 'expiresAtMs', 'amountBrl', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
   }
 }

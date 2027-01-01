@@ -516,6 +516,24 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "userName", "rating", "comment", "createdAt", "updatedAt"]
+    },
+    "ClubSubscription": {
+      "title": "ClubSubscription",
+      "description": "Solicitação e estado da assinatura mensal (Nubank / Wise Brasil) de acesso total ao catálogo digital. Um documento por leitor.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "bank": { "type": "string", "enum": ["nubank", "wise"] },
+        "amountBrl": { "type": "number" },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["aguardando_pagamento", "ativo", "suspenso"] },
+        "expiresAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "userEmail", "bank", "amountBrl", "note", "status", "expiresAtMs", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -554,6 +572,10 @@
     "/platformReviews/{userId}": {
       "schema": { "$ref": "#/entities/PlatformReview" },
       "description": "Avaliações e comentários públicos sobre a plataforma Lorito's Publish (ID igual ao userId)."
+    },
+    "/clubSubscriptions/{userId}": {
+      "schema": { "$ref": "#/entities/ClubSubscription" },
+      "description": "Assinaturas mensais via Nubank / Wise Brasil com liberação manual pelo administrador (ID igual ao userId)."
     }
   }
 }

@@ -1002,3 +1002,23 @@ export function validateIsbn13(raw: string): {
   };
 }
 
+export type ClubSubscriptionBank = 'nubank' | 'wise';
+export type ClubSubscriptionStatus = 'aguardando_pagamento' | 'ativo' | 'suspenso';
+
+export const CLUB_SUBSCRIPTION_PRICE_BRL = 10.4;
+
+export interface ClubSubscriptionRecord {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  bank: ClubSubscriptionBank;
+  amountBrl: number;
+  note: string;
+  status: ClubSubscriptionStatus;
+  expiresAtMs: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+

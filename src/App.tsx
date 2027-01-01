@@ -5,6 +5,9 @@ import {
   BookReview,
   CartItem,
   Chapter,
+  CLUB_SUBSCRIPTION_PRICE_BRL,
+  ClubSubscriptionBank,
+  ClubSubscriptionRecord,
   DEFAULT_PLATFORM_FINANCE,
   Entitlement,
   OWNER_EMAILS,
@@ -48,6 +51,7 @@ import {
   fetchChaptersForBuyer,
   fetchChaptersForOwner,
   fetchMyBooks,
+  fetchMyClubSubscription,
   fetchPlatformFinanceConfig,
   fetchPlatformReviews,
   fetchPublishedBooks,
@@ -59,6 +63,7 @@ import {
   markOrderPaidAndGrantAccess,
   recordReadingLog,
   removeChapter,
+  requestClubSubscription,
   saveBookReview,
   saveBookUpdate,
   saveChapter,
@@ -239,6 +244,7 @@ function AppContent() {
   >([]);
   const [stripeConfigured, setStripeConfigured] = useState(false);
   const [subscriptionStatus, setSubscriptionStatus] = useState<SubscriptionStatusSnapshot | null>(null);
+  const [clubSubscription, setClubSubscription] = useState<ClubSubscriptionRecord | null>(null);
   const [subscriptionCheckoutUrl, setSubscriptionCheckoutUrl] = useState('');
   const [subscriptionBusy, setSubscriptionBusy] = useState(false);
   const [stripeSummary, setStripeSummary] = useState<StripeSummarySnapshot | null>(null);
@@ -459,6 +465,7 @@ function AppContent() {
   useEffect(() => {
     if (!user) {
       setStripePurchases([]);
+      setClubSubscription(null);
       setSubscriptionStatus((prev) =>
         prev ? { ...prev, active: false, status: 'none', currentPeriodEnd: 0, subscriptionId: '' } : null
       );
@@ -498,13 +505,14 @@ function AppContent() {
           notify('Checkout cancelado. Seu pedido continua disponível.');
         }
 
-        const [listResp, subResp] = await Promise.all([
+        const [listResp, subResp, manualSub] = await Promise.all([
           fetch('/api/payments/stripe/my-purchases', {
             headers: { Authorization: `Bearer ${token}` },
           }),
           fetch('/api/payments/subscription/status', {
             headers: { Authorization: `Bearer ${token}` },
           }),
+          fetchMyClubSubscription(user.uid).catch(() => null),
         ]);
         if (!cancelled && listResp.ok) {
           const data = (await listResp.json().catch(() => ({}))) as {
@@ -512,9 +520,35 @@ function AppContent() {
           };
           setStripePurchases(Array.isArray(data.purchases) ? data.purchases : []);
         }
+        if (!cancelled) {
+          setClubSubscription(manualSub);
+        }
+        const manualActive = Boolean(
+          manualSub &&
+            manualSub.status === 'ativo' &&
+            Number(manualSub.expiresAtMs) > Date.now()
+        );
         if (!cancelled && subResp.ok) {
           const subData = (await subResp.json().catch(() => null)) as SubscriptionStatusSnapshot | null;
-          if (subData) setSubscriptionStatus(subData);
+          if (manualActive && manualSub) {
+            setSubscriptionStatus({
+              active: true,
+              status: 'active',
+              currentPeriodEnd: Number(manualSub.expiresAtMs) || 0,
+              planPriceBrl: CLUB_SUBSCRIPTION_PRICE_BRL,
+              subscriptionId: `club_${user.uid}`,
+            });
+          } else if (subData) {
+            setSubscriptionStatus(subData);
+          }
+        } else if (!cancelled && manualActive && manualSub) {
+          setSubscriptionStatus({
+            active: true,
+            status: 'active',
+            currentPeriodEnd: Number(manualSub.expiresAtMs) || 0,
+            planPriceBrl: CLUB_SUBSCRIPTION_PRICE_BRL,
+            subscriptionId: `club_${user.uid}`,
+          });
         }
         if (!cancelled && isOwnerEmail(user.email)) {
           const sumResp = await fetch('/api/payments/stripe/summary', {
@@ -533,6 +567,32 @@ function AppContent() {
       cancelled = true;
     };
   }, [user?.uid]);
+
+  const handleRequestClubSubscription = async (input: {
+    bank: ClubSubscriptionBank;
+    note: string;
+  }) => {
+    if (!user) {
+      go('login');
+      return;
+    }
+    try {
+      const saved = await requestClubSubscription({
+        userId: user.uid,
+        userName: user.displayName || (user.email ? user.email.split('@')[0] : 'Leitor'),
+        userEmail: user.email || '',
+        bank: input.bank,
+        note: input.note,
+      });
+      setClubSubscription(saved);
+      notify(
+        'Solicitação registrada! Assim que o pagamento for confirmado na Nubank ou Wise, seu acesso será liberado por 30 dias.',
+        7000
+      );
+    } catch {
+      notify('Não foi possível registrar o aviso agora. Tente novamente ou use o suporte.');
+    }
+  };
 
   const handleStartSubscription = async () => {
     if (!user) {
@@ -1634,6 +1694,7 @@ function AppContent() {
             subscriptionCheckoutUrl={subscriptionCheckoutUrl}
             subscriptionBusy={subscriptionBusy}
             platformFinance={platformFinance}
+            clubSubscription={clubSubscription}
             bookReviews={bookReviews}
             platformReviews={platformReviews}
             isLoadingReviews={loadingReviews}
@@ -1644,6 +1705,7 @@ function AppContent() {
             onSavePlatformReview={handleSavePlatformReview}
             onDeletePlatformReview={handleDeletePlatformReview}
             onRequestSignIn={handleSignIn}
+            onRequestClubSubscription={handleRequestClubSubscription}
             onStartSubscription={handleStartSubscription}
             onManageSubscription={handleManageSubscription}
             onOpenSupport={() => setSupportOpen(true)}

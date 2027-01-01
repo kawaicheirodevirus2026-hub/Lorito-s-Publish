@@ -18,6 +18,7 @@ import {
   BOOK_CATEGORIES,
   Book,
   CategoryItem,
+  ClubSubscriptionRecord,
   DEFAULT_PLATFORM_FINANCE,
   FORMAT_LABEL,
   ORDER_STATUS_LABEL,
@@ -40,6 +41,7 @@ import {
   fetchAdminProfile,
   fetchAllAdmins,
   fetchAllBooksAdmin,
+  fetchAllClubSubscriptionsAdmin,
   fetchAllOrdersAdmin,
   fetchAllPayoutsAdmin,
   fetchAllReadingLogsAdmin,
@@ -52,6 +54,7 @@ import {
   saveCategory,
   savePlatformFinanceConfig,
   setBookStatus,
+  updateClubSubscriptionAdmin,
   updateOrderStatus,
   updatePayoutStatus,
   updateSupportTicket,
@@ -65,6 +68,7 @@ import {
 type AdminTab =
   | 'dashboard'
   | 'pedidos'
+  | 'assinaturas'
   | 'financeiro'
   | 'livros'
   | 'suporte'
@@ -127,6 +131,7 @@ export function AdminView({
 
   const [books, setBooks] = useState<Book[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [clubSubs, setClubSubs] = useState<ClubSubscriptionRecord[]>([]);
   const [readingLogs, setReadingLogs] = useState<ReadingLog[]>([]);
   const [payouts, setPayouts] = useState<PayoutRecord[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
@@ -208,9 +213,10 @@ export function AdminView({
   const loadAdminWorkspace = async () => {
     setLoadingData(true);
     try {
-      const [bks, ords, rLogs, fin, pays, cats, tks, admList, aLogs] = await Promise.all([
+      const [bks, ords, subs, rLogs, fin, pays, cats, tks, admList, aLogs] = await Promise.all([
         fetchAllBooksAdmin().catch(() => []),
         fetchAllOrdersAdmin().catch(() => []),
+        fetchAllClubSubscriptionsAdmin().catch(() => []),
         fetchAllReadingLogsAdmin().catch(() => []),
         fetchPlatformFinanceConfig().catch(() => null),
         fetchAllPayoutsAdmin().catch(() => []),
@@ -221,6 +227,7 @@ export function AdminView({
       ]);
       setBooks(bks);
       setOrders(ords);
+      setClubSubs(subs);
       setReadingLogs(rLogs);
       if (fin) {
         setFinance({
@@ -695,9 +702,62 @@ export function AdminView({
     );
   }
 
+  const pendingClubCount = clubSubs.filter((s) => s.status === 'aguardando_pagamento').length;
+
+  const handleApproveClubSub = async (sub: ClubSubscriptionRecord) => {
+    setSaving(true);
+    try {
+      const base = Math.max(Date.now(), Number(sub.expiresAtMs) || 0);
+      const nextExpires = base + 30 * 24 * 60 * 60 * 1000;
+      await updateClubSubscriptionAdmin(sub.userId, 'ativo', nextExpires);
+      setClubSubs((prev) =>
+        prev.map((item) =>
+          item.userId === sub.userId
+            ? { ...item, status: 'ativo', expiresAtMs: nextExpires }
+            : item
+        )
+      );
+      await appendAudit(
+        'aprovar_assinatura',
+        'clubSubscription',
+        sub.userId,
+        `Assinatura mensal liberada por 30 dias (${sub.bank === 'wise' ? 'Wise Brasil' : 'Nubank'}): ${sub.userEmail}.`
+      );
+      onNotify(`Assinatura de ${sub.userName} ativada por 30 dias!`);
+    } catch {
+      onNotify('Não foi possível liberar esta assinatura agora.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSuspendClubSub = async (sub: ClubSubscriptionRecord) => {
+    setSaving(true);
+    try {
+      await updateClubSubscriptionAdmin(sub.userId, 'suspenso', 0);
+      setClubSubs((prev) =>
+        prev.map((item) =>
+          item.userId === sub.userId ? { ...item, status: 'suspenso', expiresAtMs: 0 } : item
+        )
+      );
+      await appendAudit(
+        'suspender_assinatura',
+        'clubSubscription',
+        sub.userId,
+        `Assinatura mensal suspensa: ${sub.userEmail}.`
+      );
+      onNotify(`Assinatura de ${sub.userName} suspensa.`);
+    } catch {
+      onNotify('Não foi possível suspender esta assinatura agora.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const visibleTabs: Array<{ id: AdminTab; label: string }> = [
     { id: 'dashboard', label: 'Visão geral' },
     { id: 'pedidos', label: `Pedidos (${metrics.pendingCount})` },
+    { id: 'assinaturas', label: `Assinaturas (${pendingClubCount})` },
     { id: 'financeiro', label: 'Financeiro & Pix' },
     { id: 'livros', label: 'Livros & Categorias' },
     { id: 'suporte', label: `Suporte (${metrics.openTickets})` },
@@ -827,6 +887,92 @@ export function AdminView({
               Todos os indicadores acima são calculados diretamente sobre os registros reais gravados no banco de dados. Nenhum valor é simulado ou demonstrativo.
             </div>
           </div>
+        )}
+
+        {/* TAB: ASSINATURAS MENSAIS (Nubank / Wise) */}
+        {tab === 'assinaturas' && (
+          <section className="bg-surface border border-hairline rounded-xl overflow-hidden">
+            <div className="p-6 border-b border-hairline">
+              <h2 className="font-serif text-xl font-semibold text-ink">
+                Assinaturas mensais ({clubSubs.length})
+              </h2>
+              <p className="text-xs text-ink-muted mt-0.5">
+                Confira o depósito de R$ 10,40 na sua Nubank ou Wise Brasil antes de clicar em &quot;Confirmar pago e liberar 30 dias&quot;.
+              </p>
+            </div>
+            {clubSubs.length === 0 ? (
+              <div className="p-10 text-center text-sm text-ink-muted">
+                Nenhuma solicitação de assinatura registrada ainda.
+              </div>
+            ) : (
+              <div className="divide-y divide-hairline">
+                {clubSubs.map((sub) => {
+                  const isActiveNow = sub.status === 'ativo' && Number(sub.expiresAtMs) > Date.now();
+                  return (
+                    <div
+                      key={sub.userId}
+                      className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 text-sm"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-ink">{sub.userName}</p>
+                          <span
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                              isActiveNow
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : sub.status === 'aguardando_pagamento'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-red-100 text-red-800'
+                            }`}
+                          >
+                            {isActiveNow
+                              ? 'Ativa'
+                              : sub.status === 'aguardando_pagamento'
+                                ? 'Aguardando confirmação'
+                                : 'Vencida / suspensa'}
+                          </span>
+                          <span className="text-[11px] font-medium text-ink-muted">
+                            {sub.bank === 'wise' ? 'Wise Brasil' : 'Nubank'} · {formatCurrencyBRL(sub.amountBrl)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-ink-muted">{sub.userEmail}</p>
+                        {sub.note && (
+                          <p className="text-xs text-ink/90 bg-paper border border-hairline rounded px-2.5 py-1 inline-block">
+                            Obs.: {sub.note}
+                          </p>
+                        )}
+                        {isActiveNow && (
+                          <p className="text-[11px] text-emerald-700 font-medium">
+                            Válida até {new Date(sub.expiresAtMs).toLocaleDateString('pt-BR')}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleApproveClubSub(sub)}
+                          className="px-3.5 py-2 text-xs font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                        >
+                          {isActiveNow ? 'Renovar +30 dias' : 'Confirmar pago e liberar 30 dias'}
+                        </button>
+                        {sub.status !== 'suspenso' && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void handleSuspendClubSub(sub)}
+                            className="px-3 py-2 text-xs font-medium border border-hairline rounded-lg hover:bg-paper disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                          >
+                            Suspender
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         )}
 
         {/* TAB 2: PEDIDOS */}

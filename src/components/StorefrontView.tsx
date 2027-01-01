@@ -4,6 +4,9 @@ import { ExternalLink } from 'lucide-react';
 import {
   Book,
   BookReview,
+  CLUB_SUBSCRIPTION_PRICE_BRL,
+  ClubSubscriptionBank,
+  ClubSubscriptionRecord,
   DEFAULT_PLATFORM_FINANCE,
   Entitlement,
   FORMAT_LABEL,
@@ -49,6 +52,7 @@ interface StorefrontViewProps {
   subscriptionCheckoutUrl?: string;
   subscriptionBusy?: boolean;
   platformFinance?: PlatformFinanceConfig;
+  clubSubscription?: ClubSubscriptionRecord | null;
   bookReviews?: BookReview[];
   platformReviews?: PlatformReview[];
   isLoadingReviews?: boolean;
@@ -59,6 +63,7 @@ interface StorefrontViewProps {
   onSavePlatformReview?: (input: { rating: number; comment: string }) => Promise<void>;
   onDeletePlatformReview?: (userId: string) => Promise<void>;
   onRequestSignIn: () => Promise<void>;
+  onRequestClubSubscription?: (input: { bank: ClubSubscriptionBank; note: string }) => Promise<void>;
   onStartSubscription?: () => Promise<void>;
   onManageSubscription?: () => Promise<void>;
   onOpenSupport?: () => void;
@@ -84,6 +89,7 @@ export function StorefrontView({
   subscriptionCheckoutUrl = '',
   subscriptionBusy = false,
   platformFinance = DEFAULT_PLATFORM_FINANCE,
+  clubSubscription = null,
   bookReviews = [],
   platformReviews = [],
   isLoadingReviews = false,
@@ -94,6 +100,7 @@ export function StorefrontView({
   onSavePlatformReview,
   onDeletePlatformReview,
   onRequestSignIn,
+  onRequestClubSubscription,
   onOpenSupport,
   onStartPublishing,
   onReadSample,
@@ -103,6 +110,9 @@ export function StorefrontView({
 }: StorefrontViewProps) {
   const [storeTab, setStoreTab] = useState<StoreTab>(initialTab);
   const [clubPaymentOpen, setClubPaymentOpen] = useState(false);
+  const [clubBank, setClubBank] = useState<ClubSubscriptionBank>('nubank');
+  const [clubNote, setClubNote] = useState('');
+  const [clubSubmitting, setClubSubmitting] = useState(false);
   useEffect(() => {
     setStoreTab(initialTab);
   }, [initialTab]);
@@ -286,7 +296,7 @@ export function StorefrontView({
               <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
                 Leia e ouça todos os livros publicados por{' '}
                 <span className="font-mono text-accent">
-                  {formatCurrencyBRL(subscriptionStatus?.planPriceBrl || 10.4)}/mês
+                  {formatCurrencyBRL(subscriptionStatus?.planPriceBrl || CLUB_SUBSCRIPTION_PRICE_BRL)}/mês
                 </span>
               </h2>
               <p className="text-sm text-ink-muted leading-relaxed">
@@ -294,14 +304,22 @@ export function StorefrontView({
                 <span className="text-ink font-medium">Nubank (Pix / transferência)</span> ou{' '}
                 <span className="text-ink font-medium">Wise Brasil</span>.
               </p>
-              {subscriptionStatus?.active && (
-                <p className="text-xs font-medium text-emerald-700 pt-1">
+              {subscriptionStatus?.active ? (
+                <p className="text-xs font-semibold text-emerald-700 pt-1">
                   Sua assinatura está ativa
                   {subscriptionStatus.currentPeriodEnd > 0
                     ? ` até ${new Date(subscriptionStatus.currentPeriodEnd).toLocaleDateString('pt-BR')}.`
                     : '.'}
                 </p>
-              )}
+              ) : clubSubscription?.status === 'aguardando_pagamento' ? (
+                <p className="text-xs font-semibold text-amber-700 pt-1">
+                  Solicitação registrada ({clubSubscription.bank === 'wise' ? 'Wise Brasil' : 'Nubank'}) · Aguardando confirmação do pagamento pelo administrador.
+                </p>
+              ) : clubSubscription?.status === 'suspenso' ? (
+                <p className="text-xs font-semibold text-red-700 pt-1">
+                  Sua assinatura anterior está vencida ou suspensa. Você pode solicitar uma nova liberação abaixo.
+                </p>
+              ) : null}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -325,55 +343,122 @@ export function StorefrontView({
                 >
                   {clubPaymentOpen
                     ? 'Fechar dados de pagamento'
-                    : `Assinar por ${formatCurrencyBRL(subscriptionStatus?.planPriceBrl || 10.4)}/mês`}
+                    : clubSubscription?.status === 'aguardando_pagamento'
+                      ? 'Ver dados / atualizar aviso'
+                      : `Assinar por ${formatCurrencyBRL(subscriptionStatus?.planPriceBrl || CLUB_SUBSCRIPTION_PRICE_BRL)}/mês`}
                 </button>
               )}
             </div>
           </div>
 
           {clubPaymentOpen && !subscriptionStatus?.active && (
-            <div className="pt-5 border-t border-hairline grid sm:grid-cols-2 gap-4 text-xs">
-              <div className="p-4 rounded-xl bg-paper border border-hairline space-y-2">
-                <p className="font-semibold text-ink text-sm">
-                  Nubank · {platformFinance.nubankInstitution || 'Nu Pagamentos S.A.'}
-                </p>
-                <p className="text-ink-muted">
-                  Favorecido: <span className="font-medium text-ink">{platformFinance.pixReceiverName}</span>
-                </p>
-                <p className="font-mono text-ink/90">
-                  Banco {platformFinance.nubankBankCode} · Ag. {platformFinance.nubankAgency} · Conta {platformFinance.nubankAccount}
-                </p>
-                {platformFinance.pixOfficialLink && (
-                  <a
-                    href={platformFinance.pixOfficialLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 mt-1 rounded-lg bg-accent text-on-accent font-semibold hover:bg-accent-hover"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Abrir link Pix Nubank
-                  </a>
-                )}
-              </div>
-
-              <div className="p-4 rounded-xl bg-paper border border-hairline space-y-2">
-                <p className="font-semibold text-ink text-sm">Wise Brasil</p>
-                <p className="text-ink-muted">
-                  Favorecido: <span className="font-medium text-ink">{platformFinance.wiseReceiverName}</span>
-                </p>
-                <p className="text-ink-muted leading-relaxed">{platformFinance.wiseNotes}</p>
-                <div className="pt-1 flex flex-wrap items-center gap-3">
-                  {onOpenSupport && (
-                    <button
-                      type="button"
-                      onClick={onOpenSupport}
-                      className="text-accent font-semibold underline cursor-pointer"
+            <div className="pt-5 border-t border-hairline space-y-4 text-xs">
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl bg-paper border border-hairline space-y-2">
+                  <p className="font-semibold text-ink text-sm">
+                    Nubank · {platformFinance.nubankInstitution || 'Nu Pagamentos S.A.'}
+                  </p>
+                  <p className="text-ink-muted">
+                    Favorecido: <span className="font-medium text-ink">{platformFinance.pixReceiverName}</span>
+                  </p>
+                  <p className="font-mono text-ink/90">
+                    Banco {platformFinance.nubankBankCode} · Ag. {platformFinance.nubankAgency} · Conta {platformFinance.nubankAccount}
+                  </p>
+                  {platformFinance.pixOfficialLink && (
+                    <a
+                      href={platformFinance.pixOfficialLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 mt-1 rounded-lg bg-accent text-on-accent font-semibold hover:bg-accent-hover"
                     >
-                      Enviar comprovante pelo suporte
-                    </button>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Abrir link Pix Nubank
+                    </a>
                   )}
                 </div>
+
+                <div className="p-4 rounded-xl bg-paper border border-hairline space-y-2">
+                  <p className="font-semibold text-ink text-sm">Wise Brasil</p>
+                  <p className="text-ink-muted">
+                    Favorecido: <span className="font-medium text-ink">{platformFinance.wiseReceiverName}</span>
+                  </p>
+                  <p className="text-ink-muted leading-relaxed">{platformFinance.wiseNotes}</p>
+                  <div className="pt-1 flex flex-wrap items-center gap-3">
+                    {onOpenSupport && (
+                      <button
+                        type="button"
+                        onClick={onOpenSupport}
+                        className="text-accent font-semibold underline cursor-pointer"
+                      >
+                        Enviar comprovante pelo suporte
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
+
+              {onRequestClubSubscription && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setClubSubmitting(true);
+                    void onRequestClubSubscription({ bank: clubBank, note: clubNote })
+                      .then(() => {
+                        setClubNote('');
+                      })
+                      .finally(() => setClubSubmitting(false));
+                  }}
+                  className="p-4 rounded-xl bg-paper border border-hairline space-y-3"
+                >
+                  <p className="font-semibold text-ink text-sm">
+                    Já fez o pagamento de {formatCurrencyBRL(CLUB_SUBSCRIPTION_PRICE_BRL)}? Avise o administrador:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setClubBank('nubank')}
+                      className={`px-3 py-1.5 rounded-lg border font-medium cursor-pointer ${
+                        clubBank === 'nubank'
+                          ? 'bg-accent text-on-accent border-accent'
+                          : 'bg-surface text-ink border-hairline'
+                      }`}
+                    >
+                      Paguei pela Nubank
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setClubBank('wise')}
+                      className={`px-3 py-1.5 rounded-lg border font-medium cursor-pointer ${
+                        clubBank === 'wise'
+                          ? 'bg-accent text-on-accent border-accent'
+                          : 'bg-surface text-ink border-hairline'
+                      }`}
+                    >
+                      Paguei pela Wise Brasil
+                    </button>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      maxLength={300}
+                      value={clubNote}
+                      onChange={(e) => setClubNote(e.target.value)}
+                      placeholder="Nome de quem fez o Pix ou observação (opcional)"
+                      className="flex-1 px-3 py-2 text-xs bg-surface border border-hairline rounded-lg text-ink"
+                    />
+                    <button
+                      type="submit"
+                      disabled={clubSubmitting}
+                      className="px-4 py-2 text-xs font-semibold bg-accent text-on-accent rounded-lg hover:bg-accent-hover disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                    >
+                      {clubSubmitting ? 'Enviando aviso...' : 'Já paguei · Solicitar liberação'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-ink-muted">
+                    Este aviso registra seu pedido no painel do administrador. O acesso total é liberado por 30 dias assim que o depósito cair na Nubank ou Wise Brasil.
+                  </p>
+                </form>
+              )}
             </div>
           )}
         </div>
