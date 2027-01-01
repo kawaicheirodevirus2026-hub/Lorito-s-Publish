@@ -11,6 +11,7 @@ import {
   PenTool,
   Printer,
   ShieldCheck,
+  Star,
   UploadCloud,
 } from 'lucide-react';
 import {
@@ -164,6 +165,18 @@ export function HomeView({
                   className="px-5 py-3 text-sm font-medium text-ink-muted hover:text-ink transition-colors cursor-pointer whitespace-nowrap underline-offset-4 hover:underline"
                 >
                   Descobrir livros
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById('avaliar-plataforma')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium bg-surface border border-hairline text-ink rounded-lg hover:border-amber-400/60 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
+                  Avaliar plataforma
                 </button>
               </div>
             </div>
@@ -335,6 +348,17 @@ export function HomeView({
         )}
       </section>
 
+      <PlatformReviewsSection
+        reviews={platformReviews}
+        isLoading={isLoadingReviews}
+        currentUserId={currentUserId}
+        currentUserName={currentUserName}
+        isAdmin={isCreator}
+        onRequestSignIn={onRequestSignIn}
+        onSaveReview={onSavePlatformReview}
+        onDeleteReview={onDeletePlatformReview}
+      />
+
       {/* Literary Categories */}
       <section className="max-w-7xl mx-auto px-5 sm:px-8 space-y-8">
         <div className="space-y-2 max-w-2xl">
@@ -475,17 +499,6 @@ export function HomeView({
           </button>
         </div>
       </section>
-
-      <PlatformReviewsSection
-        reviews={platformReviews}
-        isLoading={isLoadingReviews}
-        currentUserId={currentUserId}
-        currentUserName={currentUserName}
-        isAdmin={isCreator}
-        onRequestSignIn={onRequestSignIn}
-        onSaveReview={onSavePlatformReview}
-        onDeleteReview={onDeletePlatformReview}
-      />
     </div>
   );
 }

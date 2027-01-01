@@ -196,6 +196,20 @@ export function StorefrontView({
               >
                 Minha biblioteca{entitlements.length > 0 ? ` (${entitlements.length})` : ''}
               </button>
+              {onSavePlatformReview && onDeletePlatformReview && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById('avaliar-plataforma')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-3 text-sm font-medium bg-surface border border-hairline text-ink rounded-lg hover:border-amber-400/60 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
+                  Avaliar plataforma
+                </button>
+              )}
             </div>
           </div>
 

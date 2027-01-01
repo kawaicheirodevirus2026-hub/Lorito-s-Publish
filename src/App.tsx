@@ -1528,6 +1528,20 @@ function AppContent() {
         onToggleTheme={handleToggleDarkLight}
         cartCount={totalCartItems}
         onOpenCart={() => setCartOpen(true)}
+        onOpenReviews={() => {
+          if (route !== 'inicio' && route !== 'livros' && route !== 'biblioteca') {
+            go('inicio');
+            window.setTimeout(() => {
+              document
+                .getElementById('avaliar-plataforma')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 120);
+          } else {
+            document
+              .getElementById('avaliar-plataforma')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }}
         onPrimaryAction={() => {
           if (!user) {
             go('login');
@@ -1839,6 +1853,26 @@ function AppContent() {
                 <button type="button" onClick={() => go('autores')} className="hover:text-ink cursor-pointer">Para autores</button>
                 <button type="button" onClick={() => go('como-publicar')} className="hover:text-ink cursor-pointer">Como publicar</button>
                 <button type="button" onClick={() => go('precos')} className="hover:text-ink cursor-pointer">Preços e royalties</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (route !== 'inicio' && route !== 'livros' && route !== 'biblioteca') {
+                      go('inicio');
+                      window.setTimeout(() => {
+                        document
+                          .getElementById('avaliar-plataforma')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 120);
+                    } else {
+                      document
+                        .getElementById('avaliar-plataforma')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                  }}
+                  className="hover:text-ink cursor-pointer"
+                >
+                  Avaliar plataforma
+                </button>
               </div>
             </div>
 

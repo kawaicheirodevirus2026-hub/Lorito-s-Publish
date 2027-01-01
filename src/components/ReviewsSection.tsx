@@ -493,7 +493,7 @@ export function PlatformReviewsSection({
   };
 
   return (
-    <section id="avaliar-plataforma" className="max-w-7xl mx-auto px-5 sm:px-8 space-y-8">
+    <section id="avaliar-plataforma" className="scroll-mt-20 max-w-7xl mx-auto px-5 sm:px-8 space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-hairline">
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-wide text-accent">

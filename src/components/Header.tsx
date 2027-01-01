@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { User } from 'firebase/auth';
-import { Menu, Moon, Sun, X } from 'lucide-react';
+import { Menu, Moon, Star, Sun, X } from 'lucide-react';
 import { BRAND_ICON_SRC, BRAND_NAME } from '../lib/assets';
 import { AppRouteId, isAuthorRoute } from '../lib/router';
 
@@ -14,6 +14,7 @@ interface HeaderProps {
   cartCount: number;
   onOpenCart: () => void;
   onPrimaryAction: () => void;
+  onOpenReviews?: () => void;
 }
 
 export function Header({
@@ -26,6 +27,7 @@ export function Header({
   cartCount,
   onOpenCart,
   onPrimaryAction,
+  onOpenReviews,
 }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -162,6 +164,19 @@ export function Header({
               </button>
             );
           })}
+          {onOpenReviews && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                onOpenReviews();
+              }}
+              className="flex items-center gap-2 w-full text-left px-3 py-2.5 text-sm font-medium text-ink hover:bg-paper rounded-lg cursor-pointer"
+            >
+              <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
+              Avaliar plataforma
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleNavClick('ajuda')}
