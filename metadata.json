@@ -1,5 +1,5 @@
 {
-  "name": "Lorito's Falha Direto",
+  "name": "Lorito's Publish",
   "description": "Plataforma de publicação direta para criar livros passo a passo, exportar para editoras físicas, publicar eBooks e audiolivros digitais e vender na sua loja online.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

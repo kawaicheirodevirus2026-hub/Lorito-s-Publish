@@ -183,8 +183,42 @@
   scrollbar-width: none;
 }
 
+@keyframes lorito-books-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.hero-books-marquee-mask {
+  mask-image: linear-gradient(to right, transparent 0%, #000 8%, #000 92%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 8%, #000 92%, transparent 100%);
+}
+
+.hero-books-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: lorito-books-marquee 28s linear infinite;
+  will-change: transform;
+}
+
+.hero-books-marquee-mask:hover .hero-books-marquee-track,
+.hero-books-marquee-mask:focus-within .hero-books-marquee-track {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   body {
     transition: none;
+  }
+  .hero-books-marquee-mask {
+    overflow-x: auto;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+  .hero-books-marquee-track {
+    animation: none;
   }
 }

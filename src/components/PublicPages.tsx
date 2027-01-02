@@ -181,7 +181,7 @@ export function HomeView({
               </div>
             </div>
 
-            <div className="flex items-center justify-center">
+            <div className="flex flex-col items-center justify-center gap-6 w-full min-w-0">
               <div className="w-full max-w-md rounded-2xl overflow-hidden bg-[#0A0F1C] border border-accent/25 shadow-2xl p-6 sm:p-8 flex items-center justify-center">
                 <img
                   src={BRAND_LOCKUP_SRC}
@@ -189,6 +189,61 @@ export function HomeView({
                   className="w-full h-auto object-contain"
                 />
               </div>
+
+              {publishedBooks.length > 0 && (() => {
+                const baseList =
+                  publishedBooks.length >= 4
+                    ? publishedBooks
+                    : [...publishedBooks, ...publishedBooks, ...publishedBooks].slice(0, 6);
+                const loopList = [...baseList, ...baseList];
+                return (
+                  <div className="w-full max-w-lg space-y-2.5 min-w-0">
+                    <div className="flex items-center justify-between px-1">
+                      <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-accent">
+                        Obras publicadas
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('livros')}
+                        className="text-[11px] font-medium text-ink-muted hover:text-ink cursor-pointer"
+                      >
+                        Ver todas ({publishedBooks.length})
+                      </button>
+                    </div>
+                    <div
+                      className="hero-books-marquee-mask overflow-hidden w-full py-1"
+                      aria-label="Vitrine em movimento dos livros publicados"
+                    >
+                      <div className="hero-books-marquee-track gap-4 pr-4">
+                        {loopList.map((book, idx) => (
+                          <button
+                            key={`${book.id}-${idx}`}
+                            type="button"
+                            onClick={() => onReadBook(book)}
+                            title={`${book.title} — ${book.authorName}`}
+                            className="group w-[108px] sm:w-[120px] shrink-0 text-left space-y-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg"
+                          >
+                            <div className="rounded-lg overflow-hidden shadow-lg ring-1 ring-accent/20 transition-transform duration-200 group-hover:-translate-y-1 group-hover:ring-accent/60">
+                              <BookCoverPreview
+                                bookId={book.id}
+                                title={book.title}
+                                authorName={book.authorName}
+                                publisher={book.publisher}
+                                cover={book.cover}
+                                variant="digital"
+                                size="sm"
+                              />
+                            </div>
+                            <p className="text-[11px] font-medium text-ink/85 truncate leading-tight px-0.5 group-hover:text-accent transition-colors">
+                              {book.title}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
