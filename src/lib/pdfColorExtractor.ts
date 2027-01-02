@@ -662,7 +662,15 @@ export function classifyPdfLine(
   ) {
     return 'cabecalho';
   }
-  if ((isTopEdge || isBottomEdge) && isSmall && !matchesExplicitChapter && !matchesSpecialSection) {
+  if (
+    (isTopEdge || isBottomEdge) &&
+    isSmall &&
+    !matchesExplicitChapter &&
+    !matchesSpecialSection &&
+    (repeatsExactSameHeader ||
+      repeatedHeaderNorms.has(norm) ||
+      (wordCount <= 5 && !/[.!?…;]$/.test(txt)))
+  ) {
     return 'cabecalho';
   }
   // Reject Table of Contents lines with dotted leaders or trailing page numbers (avoids fake duplicate chapters)

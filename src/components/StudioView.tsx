@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   AgeRating,
+  AuthorDefaults,
   BOOK_CATEGORIES,
   Book,
   Chapter,
@@ -39,11 +40,13 @@ import {
   PrepressChecklist,
   TRIM_SIZE_META,
   TrimSize,
+  cleanSynopsisText,
   countWords,
   createSafeId,
   estimateAudiobookMinutes,
   estimatePages,
   estimateSpineMm,
+  extractAuthorDefaultsFromBook,
   formatCurrencyBRL,
   formatDuration,
   generateIsbn13,
@@ -133,6 +136,8 @@ interface StudioViewProps {
   onOpenReader: () => void;
   onOpenAudioPlayer: (chapterId?: string) => void;
   onOpenAudiobookStudio?: () => void;
+  savedAuthorDefaults?: AuthorDefaults;
+  onSaveAuthorDefaults?: (defaults: AuthorDefaults) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -152,6 +157,8 @@ export function StudioView({
   onOpenReader,
   onOpenAudioPlayer,
   onOpenAudiobookStudio,
+  savedAuthorDefaults,
+  onSaveAuthorDefaults,
   onNotify,
 }: StudioViewProps) {
   const [step, setStep] = useState<StudioStep>(1);
@@ -773,6 +780,73 @@ export function StudioView({
                 </p>
               </div>
 
+              {onSaveAuthorDefaults && (() => {
+                const hasSavedName =
+                  Boolean(savedAuthorDefaults?.authorName) &&
+                  savedAuthorDefaults!.authorName.trim().toLowerCase() !== 'autor independente';
+                const differsFromSaved =
+                  hasSavedName &&
+                  (book.authorName.trim() !== savedAuthorDefaults!.authorName ||
+                    (book.coAuthors || '').trim() !== (savedAuthorDefaults!.coAuthors || '') ||
+                    (book.publisher || '').trim() !== (savedAuthorDefaults!.publisher || '') ||
+                    (book.copyrightHolder || '').trim() !==
+                      (savedAuthorDefaults!.copyrightHolder || ''));
+
+                return (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-paper border border-hairline rounded-lg text-xs">
+                    <p className="text-ink-muted leading-snug">
+                      Seus dados de autor (nome, coautores, editora, direitos autorais e narrador) ficam salvos automaticamente para agilizar seus próximos livros.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {differsFromSaved && savedAuthorDefaults && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onChangeBook({
+                              ...book,
+                              authorName: savedAuthorDefaults.authorName,
+                              coAuthors: savedAuthorDefaults.coAuthors,
+                              publisher: savedAuthorDefaults.publisher,
+                              copyrightHolder: savedAuthorDefaults.copyrightHolder,
+                              language: savedAuthorDefaults.language,
+                              ageRating: savedAuthorDefaults.ageRating,
+                              audiobookInfo: {
+                                ...book.audiobookInfo,
+                                narrator: savedAuthorDefaults.narrator,
+                              },
+                            });
+                            onNotify('Dados de autor salvos aplicados a este livro.');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium bg-surface border border-hairline text-ink rounded-md hover:border-accent/60 cursor-pointer whitespace-nowrap"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 text-accent" />
+                          Aplicar dados salvos
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const extracted = extractAuthorDefaultsFromBook(book);
+                          if (
+                            !extracted.authorName ||
+                            extracted.authorName.toLowerCase() === 'autor independente'
+                          ) {
+                            onNotify('Preencha o campo Autor principal antes de salvar como padrão.');
+                            return;
+                          }
+                          onSaveAuthorDefaults(extracted);
+                          onNotify('Dados de autor salvos para os próximos livros!');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold bg-accent text-on-accent rounded-md hover:bg-accent-hover cursor-pointer whitespace-nowrap"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        Salvar como padrão
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="grid sm:grid-cols-2 gap-5">
                 <label className="sm:col-span-2 block space-y-1.5">
                   <span className="text-sm font-medium text-ink">Título do livro *</span>
@@ -978,8 +1052,8 @@ export function StudioView({
                   <textarea
                     rows={5}
                     maxLength={4000}
-                    value={book.synopsis}
-                    onChange={(e) => updateBookField('synopsis', e.target.value)}
+                    value={cleanSynopsisText(book.synopsis)}
+                    onChange={(e) => updateBookField('synopsis', cleanSynopsisText(e.target.value))}
                     className="w-full px-3.5 py-2.5 text-sm bg-paper border border-hairline rounded-lg focus:outline-none focus:ring-2 focus:ring-accent leading-relaxed"
                     placeholder="Descreva a proposta do livro, seu público e o que o leitor vai encontrar."
                   />
@@ -3279,13 +3353,15 @@ export function StudioView({
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
+                    disabled={isSaving}
                     onClick={() => void handleSaveAll()}
-                    className="px-4 py-2.5 text-sm font-medium bg-surface border border-hairline text-ink rounded-lg hover:bg-paper cursor-pointer whitespace-nowrap"
+                    className="px-4 py-2.5 text-sm font-medium bg-surface border border-hairline text-ink rounded-lg hover:bg-paper cursor-pointer whitespace-nowrap disabled:opacity-50"
                   >
-                    Salvar rascunho
+                    {isSaving ? 'Salvando...' : 'Salvar rascunho'}
                   </button>
                   <button
                     type="button"
+                    disabled={isSaving}
                     onClick={async () => {
                       const saved = await handleSaveAll();
                       if (!saved) return;
@@ -3293,11 +3369,13 @@ export function StudioView({
                         book.status === 'publicado' ? 'rascunho' : 'publicado'
                       );
                     }}
-                    className="px-5 py-2.5 text-sm font-medium bg-accent text-on-accent rounded-lg hover:bg-accent-hover cursor-pointer whitespace-nowrap"
+                    className="px-5 py-2.5 text-sm font-medium bg-accent text-on-accent rounded-lg hover:bg-accent-hover cursor-pointer whitespace-nowrap disabled:opacity-50"
                   >
-                    {book.status === 'publicado'
-                      ? 'Voltar para rascunho'
-                      : 'Publicar online na loja'}
+                    {isSaving
+                      ? 'Publicando...'
+                      : book.status === 'publicado'
+                        ? 'Voltar para rascunho'
+                        : 'Publicar online na loja'}
                   </button>
                 </div>
               </div>

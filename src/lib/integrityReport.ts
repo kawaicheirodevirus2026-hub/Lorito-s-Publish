@@ -106,27 +106,68 @@ export function evaluateIntegrityReport(input: IntegrityReportInput): IntegrityR
 
   // 2. Extracted text vs imported chapters
   const importRatio = extractedWords > 0 ? input.importedWords / extractedWords : 1;
+  const missingWords = Math.max(0, extractedWords - input.importedWords);
+  const hasHeaderAudit = typeof audit?.strippedHeaderWords === 'number';
+  const strippedHeadersCount = audit?.strippedHeaderWords ?? 0;
+  const strippedHeaderLinesCount = audit?.strippedHeaderLines ?? 0;
+
+  // Legacy audits counted running headers, footers, page numbers, and chapter titles inside extractedWords.
+  // Only allow warning (never bypass real drops) when the gap is <= 8% and plausibly explained by page chrome.
+  const plausibleHeaderAndTitleBudget =
+    origPages > 0
+      ? Math.min(Math.floor(extractedWords * 0.08), origPages * 5 + input.importedChaptersCount * 10)
+      : 0;
+  const isLegacyHeaderDelta =
+    !hasHeaderAudit &&
+    origPages > 0 &&
+    importRatio >= 0.92 &&
+    importRatio < 0.98 &&
+    missingWords <= plausibleHeaderAndTitleBudget;
+
   const importStatus: IntegrityStatus =
-    extractedWords > 0 && importRatio < 0.98
+    input.importedChaptersCount === 0
       ? 'blocked'
-      : input.importedChaptersCount === 0
-        ? 'blocked'
+      : extractedWords > 0 && importRatio < 0.98
+        ? isLegacyHeaderDelta
+          ? 'warning'
+          : 'blocked'
         : 'ok';
+
   if (input.importedChaptersCount === 0) {
     blockingReasons.push('Nenhum capítulo foi importado para diagramação.');
   } else if (extractedWords > 0 && importRatio < 0.98) {
-    blockingReasons.push(
-      `Perda detectada na importação: ${extractedWords.toLocaleString('pt-BR')} palavras extraídas, mas apenas ${input.importedWords.toLocaleString('pt-BR')} (${fmtPct(importRatio)}) importadas nos capítulos.`
+    if (isLegacyHeaderDelta) {
+      warnings.push(
+        `Diferença de ${missingWords.toLocaleString('pt-BR')} palavras (${fmtPct(1 - importRatio)}) entre o texto bruto do PDF e o miolo importado — compatível com remoção de cabeçalhos, rodapés, numeração das ${origPages} páginas e títulos de capítulos. Confira na prévia antes de aprovar.`
+      );
+    } else {
+      blockingReasons.push(
+        `Perda detectada na importação: ${extractedWords.toLocaleString('pt-BR')} palavras extraídas, mas apenas ${input.importedWords.toLocaleString('pt-BR')} (${fmtPct(importRatio)}) importadas nos capítulos.`
+      );
+    }
+  }
+  const importDetailParts: string[] = [];
+  if (extractedWords > 0) {
+    importDetailParts.push(
+      `${fmtPct(importRatio)} do texto ${hasHeaderAudit ? 'útil extraído' : 'extraído'} (${extractedChars.toLocaleString('pt-BR')} → ${input.importedChars.toLocaleString('pt-BR')} caract.)`
     );
+    if (hasHeaderAudit && strippedHeadersCount > 0) {
+      importDetailParts.push(
+        `${strippedHeaderLinesCount} cabeçalho(s)/rodapé(s)/nº de pág. removidos (${strippedHeadersCount.toLocaleString('pt-BR')} pal.)`
+      );
+    } else if (isLegacyHeaderDelta) {
+      importDetailParts.push(
+        `${missingWords.toLocaleString('pt-BR')} pal. de cabeçalhos/rodapés/títulos`
+      );
+    }
+  } else {
+    importDetailParts.push(`${input.importedChars.toLocaleString('pt-BR')} caracteres`);
   }
   checks.push({
     label: 'Texto importado',
     value: `${input.importedWords.toLocaleString('pt-BR')} pal. (${input.importedChaptersCount} cap.)`,
     status: importStatus,
-    detail:
-      extractedWords > 0
-        ? `${fmtPct(importRatio)} do texto extraído (${extractedChars.toLocaleString('pt-BR')} → ${input.importedChars.toLocaleString('pt-BR')} caract.)`
-        : `${input.importedChars.toLocaleString('pt-BR')} caracteres`,
+    detail: importDetailParts.join(' · '),
   });
 
   // 3. Imported vs sent to pagination engine

@@ -41,6 +41,7 @@ import {
   PaperType,
   TRIM_SIZE_META,
   TrimSize,
+  cleanSynopsisText,
   countWords,
   createSafeId,
   estimatePages,
@@ -1118,7 +1119,7 @@ export function ManuscriptTypesetWorkspace({
           ? { authorName: parsedResult.detectedAuthor.slice(0, 140) }
           : {}),
         ...(applyDetectedMeta && parsedResult.detectedSynopsis && !book.synopsis.trim()
-          ? { synopsis: parsedResult.detectedSynopsis.slice(0, 4000) }
+          ? { synopsis: cleanSynopsisText(parsedResult.detectedSynopsis).slice(0, 4000) }
           : {}),
         printSpec: (() => {
           const prevHeading = resolveChapterHeadingStyle(book.printSpec);

@@ -38,6 +38,7 @@ import {
   SupportTicket,
   TicketStatus,
   clampString,
+  cleanSynopsisText,
   countWords,
   createSafeId,
   DEFAULT_CHAPTER_HEADING_STYLE,
@@ -89,7 +90,7 @@ function sanitizeBookPayload(book: Book, isCreate: boolean) {
     coAuthors: clampString(book.coAuthors || '', FIELD_LIMITS.coAuthors),
     category: clampString(book.category || 'Não Ficção', FIELD_LIMITS.category),
     language: clampString(book.language || 'pt-BR', FIELD_LIMITS.language),
-    synopsis: clampString(book.synopsis || '', FIELD_LIMITS.synopsis),
+    synopsis: clampString(cleanSynopsisText(book.synopsis || ''), FIELD_LIMITS.synopsis),
     keywords: clampString(book.keywords || '', FIELD_LIMITS.keywords),
     isbn: clampString(book.isbn || '', FIELD_LIMITS.isbn),
     publisher: clampString(book.publisher || '', FIELD_LIMITS.publisher),
@@ -448,12 +449,47 @@ function sanitizeChapterPayload(chapter: Chapter, isCreate: boolean) {
   return payload;
 }
 
+function toSortMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (typeof value === 'object') {
+    const obj = value as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
+    if (typeof obj.toMillis === 'function') {
+      try {
+        return obj.toMillis();
+      } catch {
+        return 0;
+      }
+    }
+    if (typeof obj.seconds === 'number') {
+      return obj.seconds * 1000 + Math.floor((obj.nanoseconds || 0) / 1e6);
+    }
+  }
+  return 0;
+}
+
+function sortBooksNewestFirst(list: Book[]): Book[] {
+  return [...list].sort((a, b) => {
+    const diff =
+      (toSortMs(b.updatedAt) || toSortMs(b.createdAt)) -
+      (toSortMs(a.updatedAt) || toSortMs(a.createdAt));
+    if (diff !== 0) return diff;
+    return b.id.localeCompare(a.id);
+  });
+}
+
 export async function fetchPublishedBooks(): Promise<Book[]> {
   const path = 'books';
   try {
     const q = query(collection(db, path), where('status', '==', 'publicado'), limit(50));
     const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ ...(d.data() as Omit<Book, 'id'>), id: d.id }));
+    return sortBooksNewestFirst(
+      snap.docs.map((d) => ({ ...(d.data() as Omit<Book, 'id'>), id: d.id }))
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -464,7 +500,9 @@ export async function fetchMyBooks(ownerId: string): Promise<Book[]> {
   try {
     const q = query(collection(db, path), where('ownerId', '==', ownerId), limit(50));
     const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ ...(d.data() as Omit<Book, 'id'>), id: d.id }));
+    return sortBooksNewestFirst(
+      snap.docs.map((d) => ({ ...(d.data() as Omit<Book, 'id'>), id: d.id }))
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -1016,7 +1054,9 @@ export async function fetchAllBooksAdmin(): Promise<Book[]> {
   const path = 'books';
   try {
     const snap = await getDocs(query(collection(db, path), limit(150)));
-    return snap.docs.map((d) => ({ ...(d.data() as Omit<Book, 'id'>), id: d.id }));
+    return sortBooksNewestFirst(
+      snap.docs.map((d) => ({ ...(d.data() as Omit<Book, 'id'>), id: d.id }))
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }

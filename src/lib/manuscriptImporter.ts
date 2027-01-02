@@ -2119,8 +2119,21 @@ async function parsePdf(
 
   const baseName = file.name.replace(/\.[^.]+$/, '');
   const fullText = pagesText.join('\n\n');
-  const extractedChars = fullText.length;
-  const extractedWords = countWords(fullText);
+  const rawExtractedChars = fullText.length;
+  const rawExtractedWords = countWords(fullText);
+
+  const strippedHeaderEntries = classifiedLines.filter((ln) => ln.kind === 'cabecalho');
+  const strippedHeaderText = strippedHeaderEntries.map((ln) => ln.text).join('\n');
+  const strippedHeaderLines = strippedHeaderEntries.length;
+  const strippedHeaderChars = strippedHeaderText.length;
+  const strippedHeaderWords = countWords(strippedHeaderText);
+
+  const bodyOnlyText = classifiedLines
+    .filter((ln) => ln.kind !== 'cabecalho' && ln.kind !== 'capitulo')
+    .map((ln) => ln.text)
+    .join('\n');
+  let extractedChars = rawExtractedChars;
+  let extractedWords = rawExtractedWords;
 
   let chapters: ParsedChapterDraft[] = [];
   if (autoSplit && chapterHeadingLines.length > 0) {
@@ -2272,6 +2285,8 @@ async function parsePdf(
           headingKind: sec.headingKind,
         });
       });
+      extractedChars = bodyOnlyText.length;
+      extractedWords = countWords(bodyOnlyText);
     }
   }
 
@@ -2300,6 +2315,11 @@ async function parsePdf(
     failedPageCount: failedPages.length,
     extractedChars,
     extractedWords,
+    rawExtractedChars,
+    rawExtractedWords,
+    strippedHeaderLines,
+    strippedHeaderWords,
+    strippedHeaderChars,
     sampleEmptyPages: emptyOrImageOnlyPages.slice(0, 15),
   };
 

@@ -4,6 +4,7 @@ import {
   CHAPTER_TYPE_LABEL,
   PAPER_META,
   TRIM_SIZE_META,
+  cleanSynopsisText,
   estimatePages,
   estimateSpineMm,
   resolveChapterHeadingStyle,
@@ -338,7 +339,7 @@ export function exportEbookHtml(book: Book, chapters: Chapter[]): void {
       <h1>${escapeHtml(book.title)}</h1>
       ${book.subtitle ? `<p style="font-size:1.15rem;color:#4B5563;font-style:italic;margin:0 0 12px;">${escapeHtml(book.subtitle)}</p>` : ''}
       <p class="author">${escapeHtml(book.authorName)} · ${escapeHtml(book.publisher || 'Edição Independente')} · ${book.year}</p>
-      ${book.synopsis ? `<p style="color:#374151;">${escapeHtml(book.synopsis)}</p>` : ''}
+      ${cleanSynopsisText(book.synopsis) ? `<p style="color:#374151;">${escapeHtml(cleanSynopsisText(book.synopsis))}</p>` : ''}
     </header>
     <nav aria-label="Sumário">${navLinks}</nav>
     ${body}
@@ -407,7 +408,7 @@ export function exportCoverSpreadHtml(book: Book, chapters: Chapter[]): void {
       <div class="cover-fg">
         <div>
           <div style="font-family:system-ui,sans-serif;font-size:8pt;text-transform:uppercase;letter-spacing:0.12em;opacity:0.75;margin-bottom:10px;">Sinopse</div>
-          <p style="font-size:9.5pt;line-height:1.55;margin:0;white-space:pre-line;">${escapeHtml(book.synopsis || 'Adicione a sinopse na Etapa 1 do Estúdio para exibi-la na contracapa.')}</p>
+          <p style="font-size:9.5pt;line-height:1.55;margin:0;white-space:pre-line;">${escapeHtml(cleanSynopsisText(book.synopsis) || 'Adicione a sinopse na Etapa 1 do Estúdio para exibi-la na contracapa.')}</p>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;">
           <div style="font-family:system-ui,sans-serif;font-size:8pt;opacity:0.8;">${escapeHtml(book.publisher || 'Edição do Autor')}<br/>${escapeHtml(book.category)}</div>
@@ -448,7 +449,7 @@ export function exportMarkdownManuscript(book: Book, chapters: Chapter[]): void 
     `**Editora / Selo:** ${book.publisher || 'Edição do Autor'}`,
     '',
     '## Sinopse',
-    book.synopsis || '(Sem sinopse cadastrada)',
+    cleanSynopsisText(book.synopsis) || '(Sem sinopse cadastrada)',
     '',
     '---',
     '',

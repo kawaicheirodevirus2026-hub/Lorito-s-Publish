@@ -198,6 +198,11 @@ export interface PdfExtractionAudit {
   failedPageCount: number;
   extractedChars: number;
   extractedWords: number;
+  rawExtractedChars?: number;
+  rawExtractedWords?: number;
+  strippedHeaderLines?: number;
+  strippedHeaderWords?: number;
+  strippedHeaderChars?: number;
   sampleEmptyPages?: number[];
 }
 
@@ -811,23 +816,153 @@ export function clampString(value: string, maxLen: number): string {
   return (value ?? '').slice(0, maxLen);
 }
 
-export function createDefaultBook(ownerId: string, authorName = ''): Book {
+export function cleanSynopsisText(raw: string): string {
+  return (raw ?? '')
+    .replace(/\*{2,}/g, '')
+    .replace(/_{2,}/g, '')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/`+/g, '')
+    .replace(/(^|[\s(«“"'])\*([^*\n]+?)\*(?=$|[\s.,;:!?»”"')])/g, '$1$2');
+}
+
+export interface AuthorDefaults {
+  authorName: string;
+  coAuthors: string;
+  publisher: string;
+  copyrightHolder: string;
+  language: string;
+  ageRating: AgeRating;
+  narrator: string;
+}
+
+const AUTHOR_DEFAULTS_STORAGE_PREFIX = 'loritos_author_defaults_';
+
+function isPlaceholderAuthorName(value: string | undefined): boolean {
+  const trimmed = (value || '').trim().toLowerCase();
+  return !trimmed || trimmed === 'autor independente';
+}
+
+export function extractAuthorDefaultsFromBook(book: Book): AuthorDefaults {
+  return {
+    authorName: (book.authorName || '').trim(),
+    coAuthors: (book.coAuthors || '').trim(),
+    publisher: (book.publisher || '').trim(),
+    copyrightHolder: (book.copyrightHolder || '').trim(),
+    language: (book.language || 'pt-BR').trim() || 'pt-BR',
+    ageRating: book.ageRating || 'Livre',
+    narrator: (book.audiobookInfo?.narrator || book.authorName || '').trim(),
+  };
+}
+
+export function loadAuthorDefaults(uid: string): Partial<AuthorDefaults> | null {
+  if (!uid || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${AUTHOR_DEFAULTS_STORAGE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AuthorDefaults>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuthorDefaults(uid: string, defaults: Partial<AuthorDefaults>): void {
+  if (!uid || typeof window === 'undefined') return;
+  try {
+    const current = loadAuthorDefaults(uid) || {};
+    const merged: AuthorDefaults = {
+      authorName: clampString((defaults.authorName ?? current.authorName ?? '').trim(), 140),
+      coAuthors: clampString((defaults.coAuthors ?? current.coAuthors ?? '').trim(), 240),
+      publisher: clampString((defaults.publisher ?? current.publisher ?? '').trim(), 120),
+      copyrightHolder: clampString(
+        (defaults.copyrightHolder ?? current.copyrightHolder ?? '').trim(),
+        140
+      ),
+      language: clampString((defaults.language ?? current.language ?? 'pt-BR').trim() || 'pt-BR', 20),
+      ageRating: defaults.ageRating || current.ageRating || 'Livre',
+      narrator: clampString((defaults.narrator ?? current.narrator ?? '').trim(), 120),
+    };
+    window.localStorage.setItem(`${AUTHOR_DEFAULTS_STORAGE_PREFIX}${uid}`, JSON.stringify(merged));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function resolveAuthorDefaults(
+  uid: string,
+  fallbackDisplayName: string,
+  books: Book[]
+): AuthorDefaults {
+  const stored = loadAuthorDefaults(uid);
+  const ownedBooks = books.filter((b) => b.ownerId === uid);
+  const latestWithRealAuthor =
+    ownedBooks.find((b) => !isPlaceholderAuthorName(b.authorName)) || ownedBooks[0] || null;
+  const fromBook = latestWithRealAuthor ? extractAuthorDefaultsFromBook(latestWithRealAuthor) : null;
+
+  const pickAuthor = () => {
+    if (stored && !isPlaceholderAuthorName(stored.authorName)) return stored.authorName!.trim();
+    if (fromBook && !isPlaceholderAuthorName(fromBook.authorName)) return fromBook.authorName;
+    if (!isPlaceholderAuthorName(fallbackDisplayName)) return fallbackDisplayName.trim();
+    return 'Autor Independente';
+  };
+
+  const resolvedAuthor = pickAuthor();
+  const resolvedCopyright =
+    (stored?.copyrightHolder && !isPlaceholderAuthorName(stored.copyrightHolder)
+      ? stored.copyrightHolder.trim()
+      : '') ||
+    (fromBook?.copyrightHolder && !isPlaceholderAuthorName(fromBook.copyrightHolder)
+      ? fromBook.copyrightHolder
+      : '') ||
+    resolvedAuthor;
+  const resolvedNarrator =
+    (stored?.narrator && !isPlaceholderAuthorName(stored.narrator)
+      ? stored.narrator.trim()
+      : '') ||
+    (fromBook?.narrator && !isPlaceholderAuthorName(fromBook.narrator)
+      ? fromBook.narrator
+      : '') ||
+    resolvedAuthor;
+
+  return {
+    authorName: resolvedAuthor,
+    coAuthors: (stored?.coAuthors ?? fromBook?.coAuthors ?? '').trim(),
+    publisher: (stored?.publisher?.trim() || fromBook?.publisher?.trim() || 'Edição do Autor'),
+    copyrightHolder: resolvedCopyright,
+    language: stored?.language?.trim() || fromBook?.language?.trim() || 'pt-BR',
+    ageRating: stored?.ageRating || fromBook?.ageRating || 'Livre',
+    narrator: resolvedNarrator,
+  };
+}
+
+export function createDefaultBook(
+  ownerId: string,
+  authorOrDefaults: string | Partial<AuthorDefaults> = ''
+): Book {
+  const defaults: Partial<AuthorDefaults> =
+    typeof authorOrDefaults === 'string'
+      ? { authorName: authorOrDefaults }
+      : authorOrDefaults || {};
+  const authorName = (defaults.authorName || '').trim() || 'Autor Independente';
+  const copyrightHolder = (defaults.copyrightHolder || '').trim() || authorName;
+  const narrator = (defaults.narrator || '').trim() || authorName;
   return {
     id: createSafeId('bk'),
     ownerId,
     title: 'Novo Livro',
     subtitle: '',
-    authorName: authorName || 'Autor Independente',
-    coAuthors: '',
+    authorName,
+    coAuthors: (defaults.coAuthors || '').trim(),
     category: 'Não Ficção',
-    language: 'pt-BR',
+    language: (defaults.language || '').trim() || 'pt-BR',
     synopsis: '',
     keywords: '',
     isbn: '',
-    publisher: 'Edição do Autor',
-    ageRating: 'Livre',
+    publisher: (defaults.publisher || '').trim() || 'Edição do Autor',
+    ageRating: defaults.ageRating || 'Livre',
     year: new Date().getFullYear(),
-    copyrightHolder: authorName || 'Autor Independente',
+    copyrightHolder,
     status: 'rascunho',
     allowSampleRead: true,
     wordCount: 0,
@@ -893,8 +1028,8 @@ export function createDefaultBook(ownerId: string, authorName = ''): Book {
       chapterHeadingStyle: { ...DEFAULT_CHAPTER_HEADING_STYLE },
     },
     audiobookInfo: {
-      narrator: authorName || 'Autor Independente',
-      voiceHint: 'pt-BR',
+      narrator,
+      voiceHint: defaults.language || 'pt-BR',
       estimatedMinutes: 0,
       hasUploadedAudio: false,
     },

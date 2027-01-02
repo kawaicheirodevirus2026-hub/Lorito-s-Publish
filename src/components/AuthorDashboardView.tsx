@@ -3,6 +3,7 @@ import {
   BookOpen,
   Edit3,
   FileText,
+  Globe,
   Headphones,
   LayoutDashboard,
   Library,
@@ -48,6 +49,7 @@ interface AuthorDashboardViewProps {
   onCreateNewBook: () => void;
   onEditBook: (book: Book) => void;
   onReadBook: (book: Book) => void;
+  onToggleStatus?: (book: Book) => Promise<void> | void;
   onOpenAdmin: () => void;
 }
 
@@ -65,6 +67,7 @@ export function AuthorDashboardView({
   onCreateNewBook,
   onEditBook,
   onReadBook,
+  onToggleStatus,
   onOpenAdmin,
 }: AuthorDashboardViewProps) {
   const stats = useMemo(() => {
@@ -104,7 +107,36 @@ export function AuthorDashboardView({
     };
   }, [books, orders, readingLogs, storePrivate]);
 
-  const recentBooks = useMemo(() => books.slice(0, 4), [books]);
+  const recentBooks = useMemo(() => {
+    const getMs = (v: unknown): number => {
+      if (!v) return 0;
+      if (typeof v === 'number' && Number.isFinite(v)) return v;
+      if (typeof v === 'string') {
+        const p = Date.parse(v);
+        return Number.isFinite(p) ? p : 0;
+      }
+      if (typeof v === 'object') {
+        const o = v as { toMillis?: () => number; seconds?: number };
+        if (typeof o.toMillis === 'function') {
+          try {
+            return o.toMillis();
+          } catch {
+            return 0;
+          }
+        }
+        if (typeof o.seconds === 'number') return o.seconds * 1000;
+      }
+      return 0;
+    };
+    return [...books]
+      .sort((a, b) => {
+        const diff =
+          (getMs(b.updatedAt) || getMs(b.createdAt)) -
+          (getMs(a.updatedAt) || getMs(a.createdAt));
+        return diff !== 0 ? diff : b.id.localeCompare(a.id);
+      })
+      .slice(0, 6);
+  }, [books]);
   const recentOrders = useMemo(() => orders.slice(0, 5), [orders]);
 
   return (
@@ -339,7 +371,21 @@ export function AuthorDashboardView({
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {onToggleStatus && (
+                        <button
+                          type="button"
+                          onClick={() => void onToggleStatus(book)}
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap ${
+                            book.status === 'publicado'
+                              ? 'bg-paper border border-hairline text-ink hover:border-accent/50'
+                              : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                          }`}
+                        >
+                          <Globe className="w-3.5 h-3.5" />
+                          {book.status === 'publicado' ? 'Ocultar' : 'Publicar'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onEditBook(book)}

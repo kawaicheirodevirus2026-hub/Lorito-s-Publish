@@ -16,6 +16,7 @@ import {
   PlatformFinanceConfig,
   PlatformReview,
   TRIM_SIZE_META,
+  cleanSynopsisText,
   estimatePages,
   formatCurrencyBRL,
 } from '../types/publishing';
@@ -964,7 +965,8 @@ export function StorefrontView({
                 </div>
 
                 <p className="text-sm text-ink-muted leading-relaxed whitespace-pre-line">
-                  {selectedBook.synopsis || "Obra publicada independentemente pela Lorito's Publish."}
+                  {cleanSynopsisText(selectedBook.synopsis) ||
+                    "Obra publicada independentemente pela Lorito's Publish."}
                 </p>
 
                 <div className="p-3.5 rounded-lg bg-paper border border-hairline text-xs text-ink-muted flex items-start gap-2.5">

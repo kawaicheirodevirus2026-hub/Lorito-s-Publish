@@ -7,7 +7,7 @@ import {
   resolveAssetUrl,
 } from '../lib/assets';
 import { encodeEan13Barcode, formatIsbnLabel } from '../lib/barcode';
-import { formatCurrencyBRL } from '../types/publishing';
+import { cleanSynopsisText, formatCurrencyBRL } from '../types/publishing';
 
 interface BookCoverPreviewProps {
   bookId?: string;
@@ -533,7 +533,7 @@ export function BookCoverPreview({
                 Contracapa · {category || 'Edição Independente'}
               </p>
               <p className="font-serif text-xs sm:text-[13px] leading-relaxed opacity-90 line-clamp-[10] whitespace-pre-line">
-                {synopsis ||
+                {cleanSynopsisText(synopsis || '') ||
                   'Adicione a sinopse na Etapa 1 do Estúdio para exibi-la na contracapa do livro físico.'}
               </p>
             </div>

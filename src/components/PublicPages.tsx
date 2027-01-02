@@ -95,7 +95,7 @@ export function HomeView({
   onOpenSupport,
 }: HomeViewProps) {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const featured = publishedBooks.slice(0, 6);
+  const featured = publishedBooks.slice(0, 12);
 
   const getLowestPrice = (book: Book): number => {
     const prices: number[] = [];

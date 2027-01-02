@@ -22,7 +22,10 @@ import {
   countWords,
   createDefaultBook,
   createSafeId,
+  extractAuthorDefaultsFromBook,
   isOwnerEmail,
+  resolveAuthorDefaults,
+  saveAuthorDefaults,
 } from './types/publishing';
 import {
   auth,
@@ -254,6 +257,7 @@ function AppContent() {
     revenueBrl: 0,
   });
   const [readingLogs, setReadingLogs] = useState<ReadingLog[]>([]);
+  const [authorDefaultsVersion, setAuthorDefaultsVersion] = useState(0);
   const [storeConfigCache, setStoreConfigCache] = useState<Record<string, StorePublic | null>>({});
 
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -912,7 +916,8 @@ function AppContent() {
       notify('Apenas o proprietário da plataforma pode criar novos livros.');
       return;
     }
-    const newBook = createDefaultBook(user.uid, user.displayName || 'Autor Independente');
+    const authorDefaults = resolveAuthorDefaults(user.uid, user.displayName || '', myBooks);
+    const newBook = createDefaultBook(user.uid, authorDefaults);
     const firstChapter: Chapter = {
       id: createSafeId('ch'),
       bookId: newBook.id,
@@ -1006,23 +1011,56 @@ function AppContent() {
         wordCount: normalizedChapters.reduce((sum, ch) => sum + ch.wordCount, 0),
       };
       await saveBookUpdate(syncedBook);
-      for (const ch of normalizedChapters) {
-        try {
-          await saveChapter(ch, false);
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : '';
-          if (/not-found|no document to update/i.test(msg)) {
-            await saveChapter(ch, true);
-          } else {
-            throw err;
-          }
-        }
+      const prevById = new Map<string, Chapter>();
+      if (activeBook?.id === syncedBook.id) {
+        for (const prev of activeChapters) prevById.set(prev.id, prev);
+      }
+      const changedChapters = normalizedChapters.filter((ch) => {
+        const prev = prevById.get(ch.id);
+        if (!prev) return true;
+        return (
+          prev.title !== ch.title ||
+          prev.type !== ch.type ||
+          prev.orderIndex !== ch.orderIndex ||
+          prev.content !== ch.content ||
+          Boolean(prev.isSample) !== Boolean(ch.isSample) ||
+          (prev.audioUrl || '') !== (ch.audioUrl || '') ||
+          (prev.audioDurationSec || 0) !== (ch.audioDurationSec || 0) ||
+          (prev.audioSourceType || 'nenhum') !== (ch.audioSourceType || 'nenhum') ||
+          (prev.titleColor || '') !== (ch.titleColor || '') ||
+          (prev.headingKind || '') !== (ch.headingKind || '')
+        );
+      });
+      const BATCH_SIZE = 6;
+      for (let i = 0; i < changedChapters.length; i += BATCH_SIZE) {
+        const chunk = changedChapters.slice(i, i + BATCH_SIZE);
+        await Promise.all(
+          chunk.map(async (ch) => {
+            try {
+              await saveChapter(ch, false);
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : '';
+              if (/not-found|no document to update/i.test(msg)) {
+                await saveChapter(ch, true);
+              } else {
+                throw err;
+              }
+            }
+          })
+        );
       }
       setActiveBook(syncedBook);
       setActiveChapters(normalizedChapters);
       setMyBooks((prev) => prev.map((b) => (b.id === syncedBook.id ? syncedBook : b)));
       if (syncedBook.status === 'publicado') {
         setPublishedBooks((prev) => prev.map((b) => (b.id === syncedBook.id ? syncedBook : b)));
+      }
+      if (user) {
+        const extracted = extractAuthorDefaultsFromBook(syncedBook);
+        if (extracted.authorName && extracted.authorName.toLowerCase() !== 'autor independente') {
+          saveAuthorDefaults(user.uid, extracted);
+          setAuthorDefaultsVersion((v) => v + 1);
+        }
       }
       const now = new Date();
       setLastSavedAt(
@@ -1211,13 +1249,12 @@ function AppContent() {
   const handleTogglePublishBook = async (book: Book, nextStatus: 'rascunho' | 'publicado') => {
     try {
       await setBookStatus(book.id, nextStatus);
-      const updated = { ...book, status: nextStatus };
-      setMyBooks((prev) => prev.map((b) => (b.id === book.id ? updated : b)));
+      const updated: Book = { ...book, status: nextStatus, updatedAt: new Date().toISOString() };
+      setMyBooks((prev) => [updated, ...prev.filter((b) => b.id !== book.id)]);
       if (activeBook?.id === book.id) setActiveBook(updated);
       setPublishedBooks((prev) => {
         if (nextStatus === 'publicado') {
-          const exists = prev.some((b) => b.id === book.id);
-          return exists ? prev.map((b) => (b.id === book.id ? updated : b)) : [updated, ...prev];
+          return [updated, ...prev.filter((b) => b.id !== book.id)];
         }
         return prev.filter((b) => b.id !== book.id);
       });
@@ -1240,6 +1277,13 @@ function AppContent() {
       setMyBooks((prev) => prev.map((b) => (b.id === nextBook.id ? nextBook : b)));
       if (nextBook.status === 'publicado') {
         setPublishedBooks((prev) => prev.map((b) => (b.id === nextBook.id ? nextBook : b)));
+      }
+      if (user) {
+        const extracted = extractAuthorDefaultsFromBook(nextBook);
+        if (extracted.authorName && extracted.authorName.toLowerCase() !== 'autor independente') {
+          saveAuthorDefaults(user.uid, extracted);
+          setAuthorDefaultsVersion((v) => v + 1);
+        }
       }
       const now = new Date();
       setLastSavedAt(
@@ -1846,6 +1890,9 @@ function AppContent() {
             onCreateNewBook={() => void handleCreateNewBook()}
             onEditBook={(b) => void handleEditBook(b)}
             onReadBook={(b) => void handleOpenReader(b)}
+            onToggleStatus={(b) =>
+              void handleTogglePublishBook(b, b.status === 'publicado' ? 'rascunho' : 'publicado')
+            }
             onOpenAdmin={() => go('admin')}
           />
         )}
@@ -1868,6 +1915,15 @@ function AppContent() {
             onOpenReader={() => void handleOpenReader(activeBook)}
             onOpenAudioPlayer={(chId) => void handleOpenAudioPlayer(activeBook, chId)}
             onOpenAudiobookStudio={() => go('autor-audiolivros')}
+            savedAuthorDefaults={
+              authorDefaultsVersion >= 0
+                ? resolveAuthorDefaults(user.uid, user.displayName || '', myBooks)
+                : undefined
+            }
+            onSaveAuthorDefaults={(defaults) => {
+              saveAuthorDefaults(user.uid, defaults);
+              setAuthorDefaultsVersion((v) => v + 1);
+            }}
             onNotify={notify}
           />
         )}
